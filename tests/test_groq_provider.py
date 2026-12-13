@@ -39,12 +39,15 @@ def test_groq_generation_is_backend_only_and_structured(monkeypatch):
     fake = install_fake_sdk(monkeypatch, create)
     monkeypatch.setenv('GROQ_API_KEY', '  "test-secret"  ')
     monkeypatch.delenv('CODEPULSE_OLLAMA_MODEL', raising=False)
-    result = inference.generate('return JSON', schema={'type': 'object'}, max_tokens=20, timeout=5)
+    result = inference.generate('return JSON', schema={'type': 'object', 'properties': {'ok': {'type': 'boolean', 'title': 'OK'}}}, max_tokens=20, timeout=5)
     assert result['provider'] == 'groq'
     assert result['model'] == 'openai/gpt-oss-120b'
     assert fake.last_key == 'test-secret'
     assert seen['response_format']['type'] == 'json_schema'
     assert seen['response_format']['json_schema']['strict'] is True
+    outbound = seen['response_format']['json_schema']['schema']
+    assert outbound['required'] == ['ok'] and outbound['additionalProperties'] is False
+    assert 'title' not in outbound['properties']['ok']
     assert 'test-secret' not in repr(result)
 
 

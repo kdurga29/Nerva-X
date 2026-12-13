@@ -251,21 +251,25 @@ def _safe_request_id(value):
 
 def _strict_json_schema(schema):
     """Normalize Pydantic/handwritten schemas for Groq strict JSON mode."""
-    import copy
-    normalized = copy.deepcopy(schema)
+    allowed = {'type', 'properties', 'required', 'additionalProperties', 'items', 'enum', 'anyOf', '$defs', '$ref'}
     def visit(node):
         if isinstance(node, dict):
-            properties = node.get('properties')
+            normalized = {key: visit(value) for key, value in node.items() if key in allowed and key not in {'properties', '$defs'}}
+            if isinstance(node.get('properties'), dict):
+                normalized['properties'] = {name: visit(value) for name, value in node['properties'].items()}
+            if isinstance(node.get('$defs'), dict):
+                normalized['$defs'] = {name: visit(value) for name, value in node['$defs'].items()}
+            properties = normalized.get('properties')
             if isinstance(properties, dict):
-                node['required'] = list(properties)
-                node['additionalProperties'] = False
-            for value in node.values():
-                visit(value)
+                normalized['required'] = list(properties)
+                normalized['additionalProperties'] = False
+            elif normalized.get('type') == 'object':
+                normalized['additionalProperties'] = False
+            return normalized
         elif isinstance(node, list):
-            for value in node:
-                visit(value)
-    visit(normalized)
-    return normalized
+            return [visit(value) for value in node]
+        return node
+    return visit(schema)
 
 
 def _groq_error_detail(error, secret):
