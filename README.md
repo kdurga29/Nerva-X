@@ -117,7 +117,8 @@ Never commit `.env`, `.env.local`, access tokens, cookies, provider secrets, dat
 
 ## Current AI runtime limitations
 
-- AI inference, semantic retrieval, and Docker-backed patch verification are optional and local; they require separately provisioned Ollama/CodeBERT/FAISS assets and sufficient memory.
+- AI inference, semantic retrieval, and Docker-backed patch verification are optional. Configure `GROQ_API_KEY` only on the backend to use the external Groq provider (default model `openai/gpt-oss-20b`); source excerpts and prompts are then sent to Groq for processing. Without that key, `CODEPULSE_AI_PROVIDER=ollama` keeps inference local and optional.
+- Groq requests use bounded timeouts and sanitized rate-limit/service errors. API keys are never returned to the frontend or included in generation metadata. Groq is an external service with account-specific limits; free-tier availability must be confirmed in the operator's Groq account.
 - The light-AI profile defers model loading and fails closed below its documented memory thresholds. Current validation verified model/service availability but did not freshly certify inference or sandbox execution under low-memory conditions.
 - Explanations and generated patches are experimental. They must be checked against retrieved source evidence and unchanged-test results; static analysis does not fully model reflection, dynamic imports, monkeypatching, inheritance dispatch, or ambiguous calls.
 - Real OAuth sign-in, production HTTPS/secret management, sustained-load recovery, and hostile-execution acceptance remain operator/deployment gates.

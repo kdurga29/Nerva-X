@@ -363,7 +363,7 @@ def investigate(project_id: str, data: InvestigationInput, user=Depends(current_
     except ValueError as error:
         raise HTTPException(400, str(error))
     except Exception:
-        raise HTTPException(503, 'Investigation could not reach the configured local model.')
+        raise HTTPException(503, 'Investigation could not reach the configured AI provider.')
 
 
 @router.post('/projects/{project_id}/investigations', status_code=202)

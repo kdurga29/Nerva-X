@@ -15,8 +15,8 @@ import { SearchSelect } from './ui/search-select';
 import { FirstUseGuide } from './first-use-guide';
 
 type Imported={files:Source;symbols:string[];warnings:string[]};
-type Capabilities={sandbox_available:boolean;local_model_configured:boolean;local_model_available:boolean;local_model_status:string};
-const unavailableCapabilities:Capabilities={sandbox_available:false,local_model_configured:false,local_model_available:false,local_model_status:'Service status unavailable'};
+type Capabilities={sandbox_available:boolean;local_model_configured:boolean;local_model_available:boolean;local_model_status:string;groq_configured:boolean;groq_status:string;ai_provider:string;ai_external_processing:boolean};
+const unavailableCapabilities:Capabilities={sandbox_available:false,local_model_configured:false,local_model_available:false,local_model_status:'Service status unavailable',groq_configured:false,groq_status:'Service status unavailable',ai_provider:'none',ai_external_processing:false};
 let capabilitiesRequest:Promise<Capabilities>|null=null;
 function getCapabilities(){
  if(!capabilitiesRequest)capabilitiesRequest=api<Capabilities>('/capabilities',undefined,undefined,{timeoutMs:10000}).catch(()=>unavailableCapabilities);
@@ -48,7 +48,7 @@ function ProjectView({id,user}:{id:string;user:AuthUser}){
  const [source,setSource]=useState<ImpactNode|null>(null);
  const verifiedRuns=project?.patches.filter(p=>p.verification?.runs)||[];
  const [file,setFile]=useState(''),[corrected,setCorrected]=useState(''),[explanation,setExplanation]=useState(''),[candidate,setCandidate]=useState<Patch|null>(null);
- const [capabilities,setCapabilities]=useState<Capabilities>({...unavailableCapabilities,local_model_status:'Checking service availability'});
+ const [capabilities,setCapabilities]=useState<Capabilities>({...unavailableCapabilities,local_model_status:'Checking service availability',groq_status:'Checking service availability'});
  const {theme,setTheme,motion,setMotion}=usePreferences();
  const refresh=useCallback(async()=>{const p=await api<Project>(`/projects/${id}`);setProject(p);return p;},[id]);
  useEffect(()=>{void refresh().catch(e=>setError(e.message));},[refresh]);

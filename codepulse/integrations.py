@@ -118,8 +118,8 @@ def assistant(files,query,timeout=30,observations=None,prepared=None,control=Non
     from codepulse.retrieval import search
     evidence, retrieval = prepared if prepared is not None else search(files,query)
     if not evidence: return {'evidence':[],'answer':'No matching source evidence found.','mode':'retrieval only'}
-    model=os.getenv('CODEPULSE_OLLAMA_MODEL')
-    if not model: return {'evidence':evidence,'answer':'Matching source excerpts are shown below. Configure a local model to generate an explanation.','mode':'retrieval only','retrieval':retrieval}
+    from codepulse.inference import ai_configured, configured_provider
+    if not ai_configured(): return {'evidence':evidence,'answer':'Matching source excerpts are shown below. Configure Groq or a local Ollama model to generate an explanation.','mode':'retrieval only','retrieval':retrieval}
     passages=grounded_passages(files,evidence,query)
     if not passages:
         return {'evidence':evidence,'answer':'I cannot establish an answer from the available source excerpts.','mode':'retrieval only','retrieval':retrieval}
@@ -158,7 +158,7 @@ def assistant(files,query,timeout=30,observations=None,prepared=None,control=Non
     text=('Source-grounded observations selected by the local model:\n\n'+'\n\n'.join(
         f"{p['file']}:{p['line']}\n{p['quote']}" for p in selected)) if selected else 'I cannot establish an answer from these source excerpts.'
     text+='\n\nUncertainty: these excerpts show source behavior only. They do not establish runtime results, a complete repository explanation or a verified root cause.'
-    return {'evidence':evidence,'answer':text,'mode':'local model, source-validated excerpts',
+    return {'evidence':evidence,'answer':text,'mode':f'{configured_provider()} model, source-validated excerpts',
             'retrieval':retrieval,'generation':{k:v for k,v in generated.items() if k!='text'},
             'citations_in_answer':cited,'citation_check':'exact snapshot text and line validated' if cited else 'abstained',
             'grounding':{'quotes':selected,'uncertain':True,'model_uncertain':answer.get('uncertain',True),

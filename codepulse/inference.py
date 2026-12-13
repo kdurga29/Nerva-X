@@ -6,6 +6,8 @@ import http.client
 import socket
 import threading
 import logging
+from urllib.error import HTTPError, URLError
+import urllib.request
 
 logger = logging.getLogger('codepulse.inference')
 
@@ -14,11 +16,34 @@ class ModelUnavailable(RuntimeError):
     pass
 
 
+GROQ_DEFAULT_MODEL = 'openai/gpt-oss-20b'
+
+
+def configured_provider():
+    """Return the selected backend without exposing credentials."""
+    selected = os.getenv('CODEPULSE_AI_PROVIDER', 'auto').strip().lower()
+    if selected not in {'auto', 'groq', 'ollama'}:
+        selected = 'auto'
+    if selected == 'groq' or (selected == 'auto' and os.getenv('GROQ_API_KEY')):
+        return 'groq'
+    if selected == 'ollama' or os.getenv('CODEPULSE_OLLAMA_MODEL'):
+        return 'ollama'
+    return None
+
+
+def ai_configured():
+    return configured_provider() is not None
+
+
 def generate(prompt, *, schema=None, max_tokens=500, timeout=30, control=None, on_chunk=None):
-    if not os.getenv('CODEPULSE_OLLAMA_MODEL'):
-        raise ModelUnavailable('No local coding model is configured.')
     if len(prompt.encode()) > 100000 or not 1 <= max_tokens <= 4096 or not 1 <= timeout <= 180:
         raise ValueError('Local inference request exceeds its execution budget.')
+    provider = configured_provider()
+    if provider == 'groq':
+        return _generate_groq(prompt, schema=schema, max_tokens=max_tokens, timeout=timeout,
+                              control=control, on_chunk=on_chunk)
+    if not os.getenv('CODEPULSE_OLLAMA_MODEL'):
+        raise ModelUnavailable('No AI provider is configured.')
     from codepulse.model_lifecycle import (MODEL_LOCK, ModelMemoryUnavailable,
                                           ollama_model_loaded, require_model_headroom)
     with MODEL_LOCK:
@@ -138,3 +163,58 @@ def _generate_locked(prompt, *, schema=None, max_tokens=500, timeout=30, control
             'prompt_seconds':result.get('prompt_eval_duration',0)/1e9,
             'first_token_seconds':round(first_token,3) if first_token is not None else None,
             'completion': 'token budget reached' if result.get('done_reason')=='length' else 'complete'}
+
+
+def _generate_groq(prompt, *, schema=None, max_tokens=500, timeout=30, control=None, on_chunk=None):
+    key = os.getenv('GROQ_API_KEY')
+    if not key:
+        raise ModelUnavailable('Groq is not configured on the backend.')
+    model = os.getenv('CODEPULSE_GROQ_MODEL', GROQ_DEFAULT_MODEL).strip() or GROQ_DEFAULT_MODEL
+    if not 1 <= len(model) <= 120 or any(ord(c) < 33 or c in {' ', '\n', '\r'} for c in model):
+        raise ModelUnavailable('The configured Groq model is invalid.')
+    if control:
+        control.check()
+        timeout = min(timeout, max(1, int(control.remaining())))
+    payload = {'model': model,
+               'messages': [{'role': 'user', 'content': prompt}],
+               'max_tokens': max_tokens, 'temperature': 0.1}
+    if schema is not None:
+        # JSON Object Mode is supported by the selected model; Pydantic and
+        # citation/edit allowlists remain the authoritative validators.
+        payload['response_format'] = {'type': 'json_object'}
+    request = urllib.request.Request(
+        'https://api.groq.com/openai/v1/chat/completions',
+        data=json.dumps(payload).encode(),
+        headers={'Authorization': f'Bearer {key}', 'Content-Type': 'application/json'},
+        method='POST')
+    started = time.monotonic()
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            if response.status != 200:
+                raise ModelUnavailable('Groq returned an unexpected response.')
+            raw = response.read(700000)
+        result = json.loads(raw)
+        text = result['choices'][0]['message']['content']
+        if not isinstance(text, str) or not text.strip():
+            raise ValueError('empty response')
+        if control:
+            control.check()
+        if on_chunk:
+            on_chunk(text)
+        return {'text': text, 'model': model, 'provider': 'groq',
+                'elapsed_seconds': round(time.monotonic() - started, 3),
+                'verified': False, 'generated_tokens': result.get('usage', {}).get('completion_tokens'),
+                'prompt_tokens': result.get('usage', {}).get('prompt_tokens'), 'completion': 'complete'}
+    except HTTPError as error:
+        if error.code == 429:
+            raise ModelUnavailable('Groq rate limit reached. Try again later or use Ollama.') from None
+        if error.code in {401, 403}:
+            raise ModelUnavailable('Groq authentication failed. Check the backend configuration.') from None
+        raise ModelUnavailable('Groq is temporarily unavailable. Try again later.') from None
+    except (TimeoutError, socket.timeout):
+        raise ModelUnavailable('Groq request timed out. Try a shorter request or use Ollama.') from None
+    except (OSError, URLError, ValueError, KeyError, IndexError, TypeError, json.JSONDecodeError) as error:
+        if control:
+            control.check()
+        logger.warning('groq_failed model=%s type=%s elapsed=%.3f', model, type(error).__name__, time.monotonic()-started)
+        raise ModelUnavailable('Groq inference failed. Try again later or use Ollama.') from None

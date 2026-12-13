@@ -13,10 +13,12 @@ _cached={}
 
 def capabilities():
     model=os.getenv('CODEPULSE_OLLAMA_MODEL','')
+    groq_key=bool(os.getenv('GROQ_API_KEY'))
+    groq_model=os.getenv('CODEPULSE_GROQ_MODEL','openai/gpt-oss-20b')
     embedding=os.getenv('CODEPULSE_EMBEDDING_MODEL','')
     profile=os.getenv('CODEPULSE_RUNTIME_PROFILE','custom')
     autostart=os.getenv('CODEPULSE_OLLAMA_AUTOSTART')=='1'
-    key=(model,embedding,profile,autostart,os.getenv('CODEPULSE_SANDBOX_VALIDATED'),os.getenv('CODEPULSE_RUNNER_IMAGE'),os.getenv('CODEPULSE_DOCKER_BACKEND'))
+    key=(model,embedding,profile,autostart,groq_key,groq_model,os.getenv('CODEPULSE_AI_PROVIDER'),os.getenv('CODEPULSE_SANDBOX_VALIDATED'),os.getenv('CODEPULSE_RUNNER_IMAGE'),os.getenv('CODEPULSE_DOCKER_BACKEND'))
     with _lock:
         saved=_cached.get(key)
         if saved and time.monotonic()-saved[0]<10:return dict(saved[1])
@@ -36,12 +38,17 @@ def capabilities():
         except RuntimeError:pass
     semantic=bool(embedding and Path(embedding).is_dir() and (Path(embedding)/'config.json').is_file()
                   and importlib.util.find_spec('faiss') and importlib.util.find_spec('transformers'))
+    from codepulse.inference import configured_provider
+    provider=configured_provider()
     result={'profile':profile,
             'sandbox_available':sandbox,'local_model_configured':bool(model),
             'local_model_available':available or on_demand,'semantic_provisioned':semantic,
+            'groq_configured':groq_key,'ai_provider':provider or 'none',
+            'ai_external_processing':provider == 'groq',
             'candidate_approval_required':True,'host_execution':False,
             'ai_repairs':'experimental; mandatory unchanged-test verification',
             'semantic_status':'Provisioned; encoding checked per request' if semantic else 'Unavailable or not configured',
+            'groq_status':('Configured; source excerpts and prompts are sent to Groq per request' if groq_key else 'Unavailable or not configured'),
             'local_model_status':('Service and configured model available; inference checked per request' if available else
                                   'Configured for on-demand startup; service/model availability is checked on request' if on_demand else
                                   'Unavailable or not configured')}
