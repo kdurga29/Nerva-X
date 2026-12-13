@@ -48,6 +48,8 @@ services:
         sync: false
       - key: CODEPULSE_SANDBOX_VALIDATED
         value: "0"
+      - key: CODEPULSE_SANDBOX_MODE
+        value: disabled
       - key: AUTH_BACKEND_SECRET
         sync: false
 

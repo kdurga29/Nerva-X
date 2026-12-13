@@ -4,6 +4,7 @@ Source is AST data only. Unknown receiver types are never matched by method name
 """
 import ast
 import builtins
+import re
 from collections import Counter, defaultdict
 from pathlib import PurePosixPath
 
@@ -78,6 +79,15 @@ class Collector(ast.NodeVisitor):
         self.parameters[self.key].update(arg.arg for arg in args)
         decorators = {dotted(d) for d in node.decorator_list}
         receiver = args[0].arg if owner and args and 'staticmethod' not in decorators else None
+        routes = []
+        fixture = False
+        for decorator in node.decorator_list:
+            raw = dotted(decorator.func) if isinstance(decorator, ast.Call) else dotted(decorator)
+            if raw and raw.rsplit('.', 1)[-1] == 'fixture':
+                fixture = True
+            if raw and raw.rsplit('.', 1)[-1] in {'route', 'get', 'post', 'put', 'patch', 'delete', 'options', 'head'} and isinstance(decorator, ast.Call):
+                if decorator.args and isinstance(decorator.args[0], ast.Constant) and isinstance(decorator.args[0].value, str):
+                    routes.append(decorator.args[0].value)
         self.functions[name] = {
             'id': name, 'file': self.path, 'line': node.lineno, 'end': node.end_lineno,
             'signature': ast.dump(node.args, include_attributes=False),
@@ -87,6 +97,7 @@ class Collector(ast.NodeVisitor):
             'test': node.name.startswith('test_') and (PurePosixPath(self.path).name.startswith('test_')
                 or PurePosixPath(self.path).name.endswith('_test.py') or 'tests' in PurePosixPath(self.path).parts),
             '_owner': owner, '_receiver': receiver, '_scope': self.key,
+            '_args': [arg.arg for arg in args], '_routes': routes, '_fixture': fixture,
         }
         for statement in node.body:
             self.visit(statement)
@@ -373,6 +384,40 @@ class Resolver:
                 else:
                     issues.append(evidence)
                     categories[reason] += 1
+        route_targets = defaultdict(set)
+        fixtures = {}
+        for name, info in self.symbols.items():
+            for route in info.get('_routes', []):
+                route_targets[re.sub(r'<[^>]+>', '{param}', route.rstrip('/') or '/')].add(name)
+            if info.get('_fixture'):
+                fixtures[name.rsplit('.', 1)[-1]] = name
+        synthetic = []
+        for name, info in self.symbols.items():
+            if not info.get('test'):
+                continue
+            for argument in info.get('_args', []):
+                target = fixtures.get(argument)
+                if target and target != name:
+                    graph[name].add(target)
+                    synthetic.append({'caller': name, 'file': info['file'], 'line': info['line'],
+                                      'column': 1, 'call': argument, 'category': 'pytest_fixture', 'target': target})
+            collector = next((item for item in self.collectors if name in item.functions), None)
+            if not collector:
+                continue
+            for caller, node, _, _ in collector.calls:
+                if caller != name or not isinstance(node.func, ast.Attribute) or node.func.attr not in {'get', 'post', 'put', 'patch', 'delete', 'options', 'head'}:
+                    continue
+                if not node.args or not isinstance(node.args[0], ast.Constant) or not isinstance(node.args[0].value, str):
+                    continue
+                path = re.sub(r'<[^>]+>', '{param}', node.args[0].value.rstrip('/') or '/')
+                for target in sorted(route_targets.get(path, ())):
+                    graph[name].add(target)
+                    synthetic.append({'caller': name, 'file': info['file'], 'line': node.lineno,
+                                      'column': node.col_offset + 1, 'call': ast.unparse(node.func)[:240],
+                                      'category': 'test_client_route', 'target': target})
+        if synthetic:
+            resolved.extend(synthetic)
+            categories.update(item['category'] for item in synthetic)
         report = {'total_calls': len(issues) + len(resolved), 'resolved_calls': len(resolved),
                   'unresolved_calls': len(issues), 'categories': dict(sorted(categories.items())),
                   'unresolved_details': issues, 'resolved_details': resolved,

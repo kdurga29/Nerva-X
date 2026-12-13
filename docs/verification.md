@@ -172,3 +172,13 @@ node scripts/validate_public_repository_workspace.mjs
 ```
 
 The final guided public model request produced a candidate (HTTP 201), but it removed enumeration and remains incorrect/unverified. The public revision pair also changes selected tests, so verification correctly refuses to execute it. This is workflow/safety acceptance, not a successful public repair. Generated prose contains factual errors and remains labeled unverified. Investigation tasks are temporary, in-process and cooperate with cancellation; deployment gates remain open. The running application is available at http://127.0.0.1:3000 with FastAPI on port 8000.
+## Current local validation status (2026-12-13)
+
+The focused Regression Lab/security/mapping run passes **66 tests** when supplied a test-only `AUTH_BACKEND_SECRET`. The remaining full-runtime failures are environment availability failures, not skipped security checks:
+
+- `tests/test_durable_worker.py` and `tests/test_redis_runtime.py::test_actual_redis_shared_rate_limit_and_ttl`: local Redis at `127.0.0.1:6379` timed out.
+- `tests/test_runtime_integrations.py::test_actual_agentic_inference_uses_tools_and_citations`: Ollama disconnected before completing inference.
+- `tests/test_runtime_integrations.py::test_actual_isolated_differential_verification`: the Docker attestation was stale or mismatched.
+- `tests/test_runtime_integrations.py::test_actual_authenticated_generated_patch_approval_and_tests`: sandbox capability was unavailable because the current attestation was not valid.
+
+These runtime checks remain unverified until the operator starts the local Redis/Ollama services and runs `scripts/validate_sandbox.py` against the pinned image. Render remains intentionally unable to execute imported code; `CODEPULSE_SANDBOX_VALIDATED=0` and `CODEPULSE_SANDBOX_MODE=disabled` are enforced in [render.yaml](../render.yaml).

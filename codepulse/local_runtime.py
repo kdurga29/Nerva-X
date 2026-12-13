@@ -184,7 +184,8 @@ def configure(validate=True):
     record=json.loads(path.read_text(encoding='utf-8'))
     if not record.get('images'):
         raise RuntimeError('Validate a pinned Docker runner before enabling local integrations.')
-    settings={'CODEPULSE_DOCKER_BACKEND':'wsl' if os.name=='nt' else 'native',
+    settings={'CODEPULSE_SANDBOX_MODE':'local-docker',
+              'CODEPULSE_DOCKER_BACKEND':'wsl' if os.name=='nt' else 'native',
               'CODEPULSE_SANDBOX_ATTESTATION':str(path),'CODEPULSE_SANDBOX_VALIDATED':'1',
               'CODEPULSE_RUNNER_IMAGE':record.get('default_image',next(iter(record['images']))),
               'CODEPULSE_OLLAMA_MODEL':'qwen2.5-coder:1.5b-instruct-q4_K_M',
@@ -212,7 +213,7 @@ def configure_light():
     # These services belong to the full profile; do not let .env opt the laptop
     # profile into background Redis workers, Docker execution or their credentials.
     for name in ('CODEPULSE_REDIS_URL', 'CODEPULSE_JOB_BACKEND',
-                 'CODEPULSE_DOCKER_BACKEND', 'CODEPULSE_SANDBOX_VALIDATED',
+                 'CODEPULSE_SANDBOX_MODE', 'CODEPULSE_DOCKER_BACKEND', 'CODEPULSE_SANDBOX_VALIDATED',
                  'CODEPULSE_RUNNER_IMAGE', 'CODEPULSE_SANDBOX_ATTESTATION'):
         os.environ.pop(name, None)
     for name in ('OPENBLAS_NUM_THREADS', 'OMP_NUM_THREADS', 'MKL_NUM_THREADS',

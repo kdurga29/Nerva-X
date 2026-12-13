@@ -122,3 +122,16 @@ Never commit `.env`, `.env.local`, access tokens, cookies, provider secrets, dat
 - The light-AI profile defers model loading and fails closed below its documented memory thresholds. Current validation verified model/service availability but did not freshly certify inference or sandbox execution under low-memory conditions.
 - Explanations and generated patches are experimental. They must be checked against retrieved source evidence and unchanged-test results; static analysis does not fully model reflection, dynamic imports, monkeypatching, inheritance dispatch, or ambiguous calls.
 - Real OAuth sign-in, production HTTPS/secret management, sustained-load recovery, and hostile-execution acceptance remain operator/deployment gates.
+## Regression Lab: local Docker only
+
+Imported test execution is an opt-in local capability. Render production keeps `CODEPULSE_SANDBOX_VALIDATED=0` and never executes imported code. The local full-AI launcher requires `CODEPULSE_ENV=development`, a pinned runner image, and a fresh attestation from `scripts/validate_sandbox.py`; it runs baseline, changed, and corrected snapshots with identical selected tests through the restricted Docker runner. No host imports, shell commands, Docker socket, network, credentials, or package installation are allowed.
+
+```powershell
+$env:CODEPULSE_ENV='development'
+python scripts/validate_sandbox.py codepulse-runner@sha256:<digest>
+npm.cmd run app:full-ai
+```
+
+Results are accepted only when the attestation matches the local daemon, runner policy, image digest, and seven-day validity window. GitHub Actions is not used as a CodePulse execution service; any future CI integration must run in a repository owned and controlled by the user.
+
+The mapper conservatively adds pytest fixture and route/test-client edges. Reflection, monkeypatching, dynamic imports, unknown clients, external services, and unsupported dependencies remain unresolved and are reported as limitations rather than executed or inferred.

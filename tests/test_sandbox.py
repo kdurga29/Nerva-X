@@ -8,6 +8,14 @@ def test_execution_is_disabled_without_attestation(monkeypatch):
         run({'test_a.py': 'def test_a(): pass'}, ['test_a.py'])
 
 
+def test_execution_is_disabled_in_production_even_with_local_attestation(monkeypatch):
+    monkeypatch.setenv('CODEPULSE_SANDBOX_VALIDATED', '1')
+    monkeypatch.setenv('CODEPULSE_ENV', 'production')
+    monkeypatch.setenv('CODEPULSE_SANDBOX_MODE', 'local-docker')
+    with pytest.raises(RuntimeError, match='disabled outside explicit local opt-in'):
+        run({'test_a.py': 'def test_a(): pass'}, ['test_a.py'])
+
+
 def test_container_security_arguments_and_input_validation(tmp_path):
     (tmp_path/'test_a.py').write_text('def test_a(): pass')
     name = 'codepulse-test-' + 'a'*32
@@ -18,6 +26,8 @@ def test_container_security_arguments_and_input_validation(tmp_path):
     assert '--read-only' in args and '--user' in args and '--pids-limit' in args
     assert '--memory' in args and '--cpus' in args and 'no-new-privileges' in args
     assert args[args.index('--entrypoint')+1] == 'python'
+    assert args[args.index('--workdir')+1] == '/tmp'
+    assert 'PYTHONPATH=/workspace' in args
     assert '-I' in args and '/opt/codepulse_runner.py' in args
     assert all('docker.sock' not in a for a in args)
     with pytest.raises(ValueError):

@@ -51,6 +51,9 @@ def daemon_info():
 def require_validation():
     if os.getenv('CODEPULSE_SANDBOX_VALIDATED') != '1':
         raise RuntimeError('Sandbox is not validated; imported execution is disabled.')
+    mode = os.getenv('CODEPULSE_SANDBOX_MODE', 'disabled' if os.getenv('CODEPULSE_ENV', 'development') == 'production' else 'local-docker')
+    if os.getenv('CODEPULSE_ENV', 'development') == 'production' or mode != 'local-docker':
+        raise RuntimeError('Local Docker sandbox is disabled outside explicit local opt-in.')
     try:
         record = json.loads(Path(os.getenv('CODEPULSE_SANDBOX_ATTESTATION', '.codepulse/sandbox-attestation.json')).read_text(encoding='utf-8'))
         info = daemon_info()
@@ -112,9 +115,9 @@ def create_arguments(name, directory, image, tests):
     return docker_command('create', '--name', name, '--read-only', '--network', 'none', '--cap-drop', 'ALL',
             '--security-opt', 'no-new-privileges', '--pids-limit', '64', '--memory', '256m', '--memory-swap', '256m',
             '--cpus', '1', '--ulimit', 'nofile=128:128', '--user', '65532:65532', '--log-driver', 'none', '--ipc', 'none',
-            '--tmpfs', '/tmp:rw,noexec,nosuid,size=67108864,mode=1777', '--workdir', '/workspace',
+            '--tmpfs', '/tmp:rw,noexec,nosuid,size=67108864,mode=1777', '--workdir', '/tmp',
             '--mount', f'type=bind,source={mounted},target=/workspace,readonly',
-            '--env', 'PYTEST_DISABLE_PLUGIN_AUTOLOAD=1', '--env', 'PYTHONDONTWRITEBYTECODE=1', '--env', 'HOME=/tmp',
+            '--env', 'PYTEST_DISABLE_PLUGIN_AUTOLOAD=1', '--env', 'PYTHONDONTWRITEBYTECODE=1', '--env', 'PYTHONPATH=/workspace', '--env', 'HOME=/tmp',
             '--env', 'OPENBLAS_NUM_THREADS=1', '--env', 'OMP_NUM_THREADS=1',
             '--entrypoint', 'python', image, '-I', '/opt/codepulse_runner.py', '-c', '/dev/null', '--rootdir=/workspace',
             '-p', 'no:cacheprovider', '--junitxml=/tmp/results.xml', '--', *tests)
