@@ -16,6 +16,13 @@ def test_model_memory_admission_is_profile_scoped(monkeypatch):
     require_model_headroom('qwen', {'free_physical_mib': 0, 'free_commit_mib': 0})
 
 
+def test_quantized_onnx_budget_is_bounded_for_free_hosting(monkeypatch):
+    monkeypatch.setenv('CODEPULSE_RUNTIME_PROFILE', 'light-ai')
+    require_model_headroom('codebert_onnx', {'free_physical_mib': 320, 'free_commit_mib': 512})
+    with pytest.raises(ModelMemoryUnavailable):
+        require_model_headroom('codebert_onnx', {'free_physical_mib': 319, 'free_commit_mib': 4096})
+
+
 def test_model_lock_is_reentrant_and_serializes_threads():
     entered = []
     first_ready = threading.Event()

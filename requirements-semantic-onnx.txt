@@ -1,0 +1,3 @@
+# Optional, never installed by the Render 512 MB profile.
+onnxruntime>=1.18,<2
+transformers>=4.40,<5

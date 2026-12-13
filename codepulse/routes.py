@@ -10,6 +10,7 @@ import zipfile
 import logging
 import base64
 import binascii
+import io
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 from starlette.concurrency import run_in_threadpool
@@ -21,6 +22,7 @@ from codepulse.security import current_user, rate_limit
 from codepulse.validation import validate, unpack
 from codepulse.parsing import index
 from codepulse import jobs
+from codepulse.reports import payload as report_payload, pdf_bytes, docx_bytes
 
 router = APIRouter(prefix='/api')
 verification_gate = threading.BoundedSemaphore(1)
@@ -306,6 +308,53 @@ def get_job(project_id: str, job_id: str, user=Depends(current_user)):
         if not job or job.project_id != project_id:
             raise HTTPException(404, 'Analysis not found.')
         return job_view(job)
+
+
+@router.get('/projects/{project_id}/jobs/{job_id}/report/{format}')
+def export_report(project_id: str, job_id: str, format: str, user=Depends(current_user)):
+    if format not in {'pdf', 'docx'}:
+        raise HTTPException(404, 'Report format not supported.')
+    with session() as db:
+        project = owned(db, project_id, user)
+        job = db.get(Job, job_id)
+        if not job or job.project_id != project_id or not job.result:
+            raise HTTPException(409, 'A completed analysis is required before exporting a report.')
+        snapshot = snapshot_for(db, project_id, job.snapshot_id)
+        data = report_payload(json.loads(job.result), json.loads(snapshot.files),
+                              project_name=project.name, snapshot_label=snapshot.label,
+                              job_state=job.state)
+    try:
+        if format == 'pdf':
+            body, media, suffix = pdf_bytes(data), 'application/pdf', 'pdf'
+        else:
+            body, media, suffix = docx_bytes(data), 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'docx'
+    except ImportError:
+        raise HTTPException(503, 'Report export dependencies are unavailable.') from None
+    return StreamingResponse(io.BytesIO(body), media_type=media,
+                             headers={'Content-Disposition': f'attachment; filename="codepulse-analysis.{suffix}"'})
+
+
+@router.get('/projects/{project_id}/reports/latest/{format}')
+def export_latest_report(project_id: str, format: str, user=Depends(current_user)):
+    if format not in {'pdf', 'docx'}:
+        raise HTTPException(404, 'Report format not supported.')
+    with session() as db:
+        project = owned(db, project_id, user)
+        job = db.scalar(select(Job).where(Job.project_id == project_id, Job.result.is_not(None)).order_by(Job.created.desc()))
+        if not job:
+            raise HTTPException(409, 'A completed analysis is required before exporting a report.')
+        snapshot = snapshot_for(db, project_id, job.snapshot_id)
+        data = report_payload(json.loads(job.result), json.loads(snapshot.files), project_name=project.name,
+                              snapshot_label=snapshot.label, job_state=job.state)
+    try:
+        if format == 'pdf':
+            body, media, suffix = pdf_bytes(data), 'application/pdf', 'pdf'
+        else:
+            body, media, suffix = docx_bytes(data), 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'docx'
+    except ImportError:
+        raise HTTPException(503, 'Report export dependencies are unavailable.') from None
+    return StreamingResponse(io.BytesIO(body), media_type=media,
+                             headers={'Content-Disposition': f'attachment; filename="codepulse-analysis.{suffix}"'})
 
 
 @router.post('/projects/{project_id}/jobs/{job_id}/cancel')

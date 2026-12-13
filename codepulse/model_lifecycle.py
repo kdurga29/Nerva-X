@@ -74,6 +74,9 @@ MODEL_LOCK = _InterProcessModelLock()
 MODEL_BUDGETS = {
     # Free RAM / commit headroom needed before model weights and activations load.
     'codebert': (1024, 2048),
+    # Quantized ONNX is optional and still refuses loading unless the host has
+    # enough headroom for the web process plus a small CPU inference session.
+    'codebert_onnx': (320, 512),
     'qwen': (1536, 3072),
 }
 logger = logging.getLogger('codepulse.model_lifecycle')

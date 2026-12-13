@@ -66,8 +66,12 @@ def encoder(model):
             raise ModelMemoryUnavailable(
                 'Qwen is still resident in Ollama; CodeBERT stayed unloaded to avoid overlapping model memory.'
             )
-        require_model_headroom('codebert')
-        if os.getenv('CODEPULSE_EMBEDDING_BACKEND') == 'transformers':
+        backend = os.getenv('CODEPULSE_EMBEDDING_BACKEND', 'transformers').strip().lower()
+        require_model_headroom('codebert_onnx' if backend == 'onnx' else 'codebert')
+        if backend == 'onnx':
+            from codepulse.embeddings import OnnxCodeEncoder
+            return OnnxCodeEncoder(model)
+        if backend == 'transformers':
             from codepulse.embeddings import CodeEncoder
             return CodeEncoder(model)
         from sentence_transformers import SentenceTransformer

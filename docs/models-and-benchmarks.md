@@ -28,13 +28,19 @@ The service script copies already downloaded weights to an unprivileged dedicate
 
 ## Genuine semantic retrieval
 
+### ₹0 / Render 512 MB feasibility
+
+The checked-in transformer CodeBERT snapshot is approximately 499 MB and the existing PyTorch path requires a measured 1024 MiB free-RAM gate plus 2048 MiB commit headroom. It is therefore not suitable for a 512 MB Render service. No hosted embedding provider is enabled: current Hugging Face free-user inference is limited monthly credit and then pay-as-you-go, while the existing Groq integration is used for generation rather than embeddings. See the current [Hugging Face pricing documentation](https://huggingface.co/docs/inference-providers/en/pricing).
+
+CodePulse now supports an operator-provisioned, quantized CPU ONNX export through `CODEPULSE_EMBEDDING_BACKEND=onnx`. Install the optional dependencies from `requirements-semantic-onnx.txt`, provide a local `model.int8.onnx`, `model.quant.onnx`, or `model.onnx` plus tokenizer files, and keep the export under 220 MB. Loading is refused unless measured free RAM is at least 320 MiB and free commit is at least 512 MiB; missing runtime, missing weights, oversized exports, or low memory fall back to keyword retrieval. Render keeps semantic inference disabled unless these artifacts are separately provisioned, so it cannot claim CodeBERT quality on the free instance.
+
 CodeBERT revision `3b0952feddeffad0063f274080e3c23d75e7eb39` is under [the local model directory](../models/codebert-base/) (~499 MB weights). Configure the transformers backend and absolute model path. Actual normalized vectors, FAISS and SQLite persistence passed HTTP and MCP checks. No remote model code or request-time downloads are enabled.
 
 ```powershell
 .venv/Scripts/python.exe -m scripts.validate_semantic models/codebert-base
 ```
 
-[Eight manual Requests probes](./benchmarks/semantic-runtime.json): keyword and hybrid both recall@5 0.625, MRR@5 0.5417. There is no measured quality gain or held-out search-accuracy claim.
+[Eight manual Requests probes](./benchmarks/semantic-runtime.json): keyword and hybrid both recall@5 0.625, MRR@5 0.5417. The existing held-out impact benchmark reports static-distance AP 0.3006 across repository rotations; these are separate tasks and must not be combined into a semantic-accuracy claim. No new ONNX accuracy claim is made until an actual quantized export is provisioned and evaluated on held-out queries.
 
 ## Actual regression data and training
 

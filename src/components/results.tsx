@@ -1,12 +1,15 @@
 'use client';
 import type { Analysis, ImpactNode } from '@/lib/api';
-import { download } from '@/lib/api';
+import { download, downloadUrl } from '@/lib/api';
 import { Explorer } from './explorer';
 import { Button } from './ui/button';
 import {TestRecommendations} from './test-recommendations';
-export function Results({analysis,onSource}:{analysis:Analysis;onSource?:(node:ImpactNode)=>void}){
+
+export function Results({analysis,projectId,jobId,onSource}:{analysis:Analysis;projectId?:string;jobId?:string;onSource?:(node:ImpactNode)=>void}){
  const coverage=analysis.call_coverage;
- return <div className="results"><div className="panel-heading"><div><h2>Change Impact Analysis</h2><p>{analysis.scope}</p></div><Button variant="outline" size="sm" onClick={()=>download('codepulse-analysis.json',JSON.stringify(analysis,null,2))}>Export report ↗</Button></div>
+ const currentProject=projectId||(typeof window!=='undefined'?window.location.pathname.match(/\/workspace\/([^/]+)/)?.[1]:'');
+ const reportBase=currentProject?(jobId?`/api/projects/${currentProject}/jobs/${jobId}/report`:`/api/projects/${currentProject}/reports/latest`):'';
+ return <div className="results"><div className="panel-heading"><div><h2>Change Impact Analysis</h2><p>{analysis.scope}</p></div><div className="actions"><Button variant="outline" size="sm" onClick={()=>download('codepulse-analysis.json',JSON.stringify(analysis,null,2))}>JSON</Button>{reportBase&&<><Button variant="outline" size="sm" onClick={()=>downloadUrl('codepulse-analysis.pdf',`${reportBase}/pdf`)}>PDF</Button><Button variant="outline" size="sm" onClick={()=>downloadUrl('codepulse-analysis.docx',`${reportBase}/docx`)}>Word</Button></>}</div></div>
  <div className="stats">{Object.entries(analysis.summary).map(([k,v])=><div className="stat" key={k}><span>{({changed:'Changed functions',affected:'Affected functions',tests:'Discovered tests',recommended:'Connected tests'} as Record<string,string>)[k]}</span><strong>{v.toString().padStart(2,'0')}</strong></div>)}</div>
  {analysis.dependency_context&&<div className="dependency-context"><h3>What the graph can tell you</h3><p>{analysis.dependency_context.message}</p><p className="muted">{analysis.dependency_context.callers} resolved affected callers · {analysis.dependency_context.direct_callees} direct outgoing dependencies.</p></div>}
  <Explorer analysis={analysis} onSource={onSource}/>

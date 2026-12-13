@@ -199,6 +199,15 @@ def test_syntax_chunk_lines_and_missing_semantic_fallback(monkeypatch):
     assert not info['semantic_available'] and 'warning' in info
 
 
+def test_onnx_semantic_backend_falls_back_without_optional_runtime(monkeypatch):
+    monkeypatch.setenv('CODEPULSE_EMBEDDING_MODEL', 'missing-quantized-model')
+    monkeypatch.setenv('CODEPULSE_EMBEDDING_BACKEND', 'onnx')
+    from codepulse import retrieval
+    retrieval.encoder.cache_clear()
+    evidence, info = search({'a.py': 'def checkout():\n    return 2\n'}, 'checkout')
+    assert evidence and not info['semantic_available'] and 'warning' in info
+
+
 def test_investigation_does_not_execute_source(client):
     root, snapshot, _ = setup_project(client)
     result = client.post(root + '/investigate', json={'snapshot_id': snapshot['id'], 'symbol': 'shop.subtotal', 'question': 'subtotal'}).json()

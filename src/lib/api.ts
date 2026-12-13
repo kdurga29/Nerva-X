@@ -25,6 +25,7 @@ export function download(name:string, value:string, type='application/json') {
   const url=URL.createObjectURL(new Blob([value],{type})); const link=document.createElement('a');
   link.href=url;link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
+export function downloadUrl(name:string, url:string) { const link=document.createElement('a'); link.href=url; link.download=name; link.click(); }
 export type Source = Record<string,string>;
 export type ImpactNode = {id:string;file:string;line:number;distance:number|null;path:string[];test:boolean;score:number;reason?:string;priority?:string};
 export type Analysis = {scope:string;model:string;summary:Record<string,number>;changes:Record<string,{kind:string}>;affected:ImpactNode[];tests:ImpactNode[];graph_edges:[string,string][];warnings:string[];unresolved_calls:number;cycles:string[][];file_changes:{file:string;kind:string}[];metrics?:{average_precision:number;baseline_average_precision:number};ranking_explanation?:string;dependency_context?:{message:string;direct_callees:number;callers:number};call_coverage?:{resolved_internal:number;external:number;builtins:number;unresolved_internal:number;unknown:number}};

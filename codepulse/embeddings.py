@@ -8,7 +8,7 @@ import numpy as np
 
 def fingerprint(directory):
     directory = Path(directory)
-    files = sorted(p for p in directory.rglob('*') if p.is_file() and p.suffix in {'.json', '.safetensors', '.bin', '.txt', '.model'})
+    files = sorted(p for p in directory.rglob('*') if p.is_file() and p.suffix in {'.json', '.safetensors', '.bin', '.onnx', '.txt', '.model'})
     if not files or not (directory/'config.json').is_file():
         raise ValueError('Provide a complete local model snapshot directory.')
     digest = hashlib.sha256()
@@ -58,3 +58,49 @@ class CodeEncoder:
                 control.update('retrieval', 20 + int(20 * min(offset+self.batch_size, len(texts))/len(texts)),
                                f'Encoding source shortlist: {min(offset+self.batch_size, len(texts))} of {len(texts)} chunks')
         return np.concatenate(batches) if batches else np.empty((0, self.model.config.hidden_size), dtype='float32')
+
+
+class OnnxCodeEncoder:
+    """CPU-only encoder for an operator-provisioned quantized CodeBERT export.
+
+    The export and tokenizer stay local; this class never downloads weights. It
+    intentionally accepts only ONNX Runtime's tensor interface so the normal
+    transformer path and its larger memory budget remain unchanged.
+    """
+    def __init__(self, directory, max_tokens=256):
+        import onnxruntime as ort
+        from transformers import AutoTokenizer
+        directory = Path(directory)
+        model_path = next((directory / name for name in ('model.int8.onnx', 'model.quant.onnx', 'model.onnx')
+                           if (directory / name).is_file()), None)
+        if model_path is None:
+            raise ValueError('Quantized CodeBERT requires model.int8.onnx, model.quant.onnx or model.onnx.')
+        if model_path.stat().st_size > 220 * 1024 * 1024:
+            raise ValueError('ONNX CodeBERT export exceeds the 220 MB local memory budget.')
+        self.fingerprint = fingerprint(directory)
+        self.tokenizer = AutoTokenizer.from_pretrained(directory, local_files_only=True, trust_remote_code=False)
+        options = ort.SessionOptions()
+        options.intra_op_num_threads = 1
+        options.inter_op_num_threads = 1
+        self.session = ort.InferenceSession(str(model_path), sess_options=options, providers=['CPUExecutionProvider'])
+        self.input_names = {item.name for item in self.session.get_inputs()}
+        self.max_tokens = max_tokens
+
+    def encode(self, texts, **kwargs):
+        control = kwargs.get('control')
+        batches = []
+        for text in texts:
+            if control:
+                control.check()
+            encoded = self.tokenizer([text], padding=True, truncation=True, max_length=self.max_tokens,
+                                     return_tensors='np')
+            feeds = {name: np.asarray(value) for name, value in encoded.items() if name in self.input_names}
+            outputs = self.session.run(None, feeds)
+            hidden = next((np.asarray(value) for value in outputs if np.asarray(value).ndim == 3), None)
+            if hidden is None:
+                raise ValueError('ONNX CodeBERT output did not contain token embeddings.')
+            mask = np.asarray(encoded['attention_mask'], dtype='float32')[..., None]
+            pooled = (hidden * mask).sum(1) / np.maximum(mask.sum(1), 1)
+            pooled /= np.maximum(np.linalg.norm(pooled, axis=1, keepdims=True), 1e-12)
+            batches.append(pooled.astype('float32'))
+        return np.concatenate(batches) if batches else np.empty((0, 768), dtype='float32')
