@@ -58,6 +58,10 @@ class Snapshot(Base):
     project_id = Column(String(32), ForeignKey('projects.id', ondelete='CASCADE'), nullable=False, index=True)
     label = Column(String(160), nullable=False)
     files = Column(Text, nullable=False)
+    repository_url = Column(String(300))
+    repository_full_name = Column(String(200))
+    repository_ref = Column(String(160))
+    repository_sha = Column(String(64))
     created = Column(Float, default=time.time, nullable=False)
 
 
@@ -170,6 +174,17 @@ def migrate():
         if 4 not in versions:
             OAuthIdentity.__table__.create(connection, checkfirst=True)
             connection.execute(SchemaVersion.__table__.insert().values(version=4))
+        if 5 not in versions:
+            existing = {c['name'] for c in inspect(connection).get_columns('snapshots')}
+            for name, definition in (
+                ('repository_url', 'VARCHAR(300)'),
+                ('repository_full_name', 'VARCHAR(200)'),
+                ('repository_ref', 'VARCHAR(160)'),
+                ('repository_sha', 'VARCHAR(64)'),
+            ):
+                if name not in existing:
+                    connection.execute(text(f'ALTER TABLE snapshots ADD COLUMN {name} {definition}'))
+            connection.execute(SchemaVersion.__table__.insert().values(version=5))
         if engine.dialect.name == 'postgresql':
             _ensure_runtime_privileges(connection)
 

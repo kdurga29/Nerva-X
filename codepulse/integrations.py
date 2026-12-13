@@ -1,5 +1,5 @@
 """Optional integrations. No imported source is executed by this service."""
-import os, re, json, urllib.request, urllib.parse
+import os, re, json, time, threading, urllib.request, urllib.parse
 from urllib.error import HTTPError, URLError
 from collections import Counter
 from sklearn.feature_extraction.text import TfidfVectorizer
@@ -11,9 +11,30 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 ARCHIVE_LIMIT = 12 * 1024 * 1024
 GITHUB_PREFLIGHT_LIMIT = 128 * 1024
+_github_cache = {}
+_github_cache_lock = threading.Lock()
+
+
+class GitHubRateLimitError(ValueError):
+    pass
+
+
+class GitHubTemporaryError(TimeoutError):
+    pass
+
+
+def _github_token():
+    return os.getenv('CODEPULSE_GITHUB_TOKEN', os.getenv('GITHUB_TOKEN', '')).strip()
+
+
+def _github_url(url):
+    return 'https://api.github.com/' in url
 
 def fetch(url,limit):
-    req=urllib.request.Request(url,headers={'User-Agent':'CodePulse','Accept':'application/json' if 'api.github.com' in url else 'application/zip'})
+    headers={'User-Agent':'CodePulse/1.0','Accept':'application/json' if _github_url(url) else 'application/zip'}
+    if _github_url(url) and _github_token():
+        headers['Authorization']='Bearer '+_github_token()
+    req=urllib.request.Request(url,headers=headers)
     try:
         with urllib.request.build_opener(NoRedirect()).open(req,timeout=20) as r:
             length = r.headers.get('Content-Length')
@@ -24,10 +45,13 @@ def fetch(url,limit):
         if error.code == 404:
             raise ValueError('GitHub repository was not found or is private.') from None
         if error.code in {403, 429}:
-            raise ValueError('GitHub rejected the request or its API rate limit was reached. Retry later.') from None
+            reset=error.headers.get('X-RateLimit-Reset','unknown')
+            raise GitHubRateLimitError(f'GitHub rate limit or access policy rejected the request; retry after {reset}.') from None
+        if error.code in {500, 502, 503, 504}:
+            raise GitHubTemporaryError('GitHub is temporarily unavailable. Retry later or use a ZIP import.') from None
         raise ValueError('GitHub is unavailable for this request. Retry later.') from None
     except (TimeoutError, URLError):
-        raise TimeoutError('GitHub did not respond within 20 seconds. Retry later or use a ZIP import.') from None
+        raise GitHubTemporaryError('GitHub did not respond within 20 seconds. Retry later or use a ZIP import.') from None
     if len(data)>limit: raise ValueError('Remote response exceeds limit.')
     return data
 
@@ -49,7 +73,11 @@ def github_archive(url,ref=None):
     parts=p.path.strip('/').removesuffix('.git').split('/')
     if len(parts)!=2 or not all(re.fullmatch(r'[A-Za-z0-9_.-]{1,100}',x) and x not in ('.','..') for x in parts): raise ValueError('Invalid repository URL.')
     owner,repo=parts
-    metadata = json.loads(fetch(f'https://api.github.com/repos/{owner}/{repo}',1000000))
+    # An explicit ref can be downloaded directly from the public archive host.
+    # This avoids spending API quota for the common public-import path.
+    if ref and valid_github_ref(ref) and not _github_token():
+        return fetch(f'https://codeload.github.com/{owner}/{repo}/zip/{urllib.parse.quote(ref,safe="")}',ARCHIVE_LIMIT)
+    metadata = github_metadata(owner, repo)
     if metadata.get('size', 0) > GITHUB_PREFLIGHT_LIMIT:
         size_mb = round(metadata['size'] / 1024, 1)
         raise ValueError(f'GitHub reports this repository is about {size_mb} MB and it exceeds Render’s 12 MB archive budget. Use a filtered ZIP under 12 MB.')
@@ -58,7 +86,39 @@ def github_archive(url,ref=None):
         if not ref:
             raise ValueError('GitHub did not provide a default branch. Supply a branch or commit explicitly.')
     if not valid_github_ref(ref): raise ValueError('Invalid branch or commit.')
-    return fetch(f'https://codeload.github.com/{owner}/{repo}/zip/{urllib.parse.quote(ref,safe="")}',ARCHIVE_LIMIT)
+    archive_host = 'https://api.github.com/repos/' if _github_token() else 'https://codeload.github.com/'
+    archive_url = (f'{archive_host}{owner}/{repo}/zipball/{urllib.parse.quote(ref,safe="")} '
+                   if _github_token() else
+                   f'{archive_host}{owner}/{repo}/zip/{urllib.parse.quote(ref,safe="")}').strip()
+    return fetch(archive_url, ARCHIVE_LIMIT)
+
+
+def github_metadata(owner, repo):
+    key=f'{owner}/{repo}'
+    now=time.monotonic()
+    with _github_cache_lock:
+        cached=_github_cache.get(key)
+        if cached and now-cached[0] < 300:
+            return dict(cached[1])
+    metadata=json.loads(fetch(f'https://api.github.com/repos/{owner}/{repo}',1000000))
+    with _github_cache_lock:
+        _github_cache[key]=(now,dict(metadata))
+    return metadata
+
+
+def github_identity(url, ref=None):
+    p=urllib.parse.urlsplit(url)
+    parts=p.path.strip('/').removesuffix('.git').split('/')
+    owner,repo=parts
+    if ref and valid_github_ref(ref) and not _github_token():
+        return {'url':f'https://github.com/{owner}/{repo}', 'full_name':f'{owner}/{repo}',
+                'ref':ref, 'default_branch':None, 'repository_id':None}
+    metadata=github_metadata(owner,repo)
+    selected=ref or metadata.get('default_branch')
+    if not selected or not valid_github_ref(selected):
+        raise ValueError('GitHub did not provide a valid default branch. Supply a branch or commit explicitly.')
+    return {'url':f'https://github.com/{owner}/{repo}', 'full_name':metadata.get('full_name',f'{owner}/{repo}'),
+            'ref':selected, 'default_branch':metadata.get('default_branch'), 'repository_id':str(metadata.get('id',''))}
 
 
 def repository_refs(url):
@@ -69,11 +129,20 @@ def repository_refs(url):
     if len(parts) != 2 or not all(re.fullmatch(r'[A-Za-z0-9_.-]{1,100}', x) and x not in {'.', '..'} for x in parts):
         raise ValueError('Invalid repository URL.')
     base = 'https://api.github.com/repos/' + '/'.join(parts)
+    key='/'.join(parts)
+    now=time.monotonic()
+    with _github_cache_lock:
+        cached=_github_cache.get(key+'/refs')
+        if cached and now-cached[0] < 120:
+            return dict(cached[1])
     branches = json.loads(fetch(base + '/branches?per_page=100', 1000000))
     commits = json.loads(fetch(base + '/commits?per_page=100', 2000000))
-    return {'branches': [{'name': b['name'], 'sha': b['commit']['sha']} for b in branches],
+    result={'branches': [{'name': b['name'], 'sha': b['commit']['sha']} for b in branches],
             'commits': [{'sha': c['sha'], 'message': c['commit']['message'].split('\n')[0]} for c in commits],
             'note': 'First 100 branches and commits; supply other valid refs manually.'}
+    with _github_cache_lock:
+        _github_cache[key+'/refs']=(now,dict(result))
+    return result
 
 def retrieve(files,query,k=5):
     from codepulse.retrieval import search

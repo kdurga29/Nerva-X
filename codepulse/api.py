@@ -29,7 +29,7 @@ from codepulse_core.engine import analyze
 from codepulse.parsing import index
 from codepulse_core.demo import BASE, outcomes, demo_result
 from codepulse_core.model import train, load_csv
-from codepulse.integrations import github_archive, assistant
+from codepulse.integrations import github_archive, github_identity, GitHubRateLimitError, GitHubTemporaryError, assistant
 # Native model loading belongs to disposable workers, never API import/startup.
 
 logger = logging.getLogger('codepulse.api')
@@ -41,7 +41,7 @@ model = metrics = None
 async def lifespan(app):
     if production():
         validate_production(session)
-    elif os.getenv('CODEPULSE_AUTO_MIGRATE','1')=='1':
+    elif os.getenv('CODEPULSE_AUTO_MIGRATE','1')=='1' and not database_url().startswith('postgres'):
         migrate()
     from codepulse.worker import enabled, reconcile
     if enabled():
@@ -172,7 +172,7 @@ def ready():
         with session() as db:
             db.execute(text('SELECT 1'))
             versions=set(db.execute(text('SELECT version FROM schema_version')).scalars())
-            if not {1,2,3,4}<=versions:
+            if not {1,2,3,4,5}<=versions:
                 logger.warning('readiness_failed dependency=database reason=migrations_missing')
                 raise HTTPException(503,'Database readiness failed: migrations are required.')
     except HTTPException:
@@ -265,9 +265,15 @@ class GitHubImport(BaseModel):
 @app.post('/api/github')
 def github_import(data: GitHubImport, request: Request):
     try:
+        repository = github_identity(data.url, data.ref)
         files = unpack(github_archive(data.url, data.ref))
         symbols, _, warnings, unresolved = index(files)
-        return {'files': files, 'symbols': sorted(symbols), 'warnings': warnings, 'unresolved': unresolved}
+        return {'files': files, 'symbols': sorted(symbols), 'warnings': warnings, 'unresolved': unresolved,
+                'repository': repository}
+    except GitHubRateLimitError as error:
+        raise HTTPException(429, str(error)) from None
+    except GitHubTemporaryError as error:
+        raise HTTPException(503, str(error)) from None
     except ValueError as error:
         logger.warning('github_import_rejected request_id=%s reason=%s',
                        getattr(request.state, 'request_id', 'unknown'), str(error))
@@ -287,8 +293,14 @@ def github_refs(data: GitHubImport):
     from codepulse.integrations import repository_refs
     try:
         return repository_refs(data.url)
+    except GitHubRateLimitError as error:
+        raise HTTPException(429, str(error)) from None
+    except GitHubTemporaryError as error:
+        raise HTTPException(503, str(error)) from None
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from None
     except Exception:
-        raise HTTPException(400, 'Unable to load public repository revisions.')
+        raise HTTPException(502, 'GitHub returned an unexpected response. Retry later.') from None
 
 
 class Question(BaseModel):

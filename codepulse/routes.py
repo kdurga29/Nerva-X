@@ -186,6 +186,10 @@ def delete_project(project_id: str, user=Depends(current_user)):
 class SnapshotInput(BaseModel):
     label: str = Field(min_length=1, max_length=160)
     files: dict[str, str]
+    repository_url: str | None = Field(default=None, max_length=300)
+    repository_full_name: str | None = Field(default=None, max_length=200)
+    repository_ref: str | None = Field(default=None, max_length=160)
+    repository_sha: str | None = Field(default=None, max_length=64)
 
 
 @router.post('/projects/{project_id}/snapshots', status_code=201)
@@ -208,10 +212,22 @@ def store_snapshot(project_id: str, data: SnapshotInput, user=Depends(current_us
             raise HTTPException(409,'Source storage quota reached. Delete an unused project before importing more source.')
         if db.scalar(select(func.count()).select_from(Snapshot).where(Snapshot.project_id == project_id)) >= 20:
             raise HTTPException(409, 'Snapshot retention limit reached (20).')
-        snapshot = Snapshot(project_id=project_id, label=data.label, files=stored_files)
+        repository_url = data.repository_url.strip().rstrip('/') if data.repository_url else None
+        if repository_url:
+            known = set(db.scalars(select(Snapshot.repository_url).where(
+                Snapshot.project_id == project_id, Snapshot.repository_url.is_not(None))))
+            if known and repository_url not in known:
+                raise HTTPException(409, 'This project already contains a different repository. Create a separate project to prevent snapshot mixing.')
+        snapshot = Snapshot(project_id=project_id, label=data.label, files=stored_files,
+                            repository_url=repository_url,
+                            repository_full_name=data.repository_full_name,
+                            repository_ref=data.repository_ref,
+                            repository_sha=data.repository_sha)
         db.add(snapshot)
         db.commit()
-        return {'id': snapshot.id, 'label': snapshot.label, 'symbols': sorted(symbols), 'warnings': warnings, 'unresolved': unresolved}
+        return {'id': snapshot.id, 'label': snapshot.label, 'symbols': sorted(symbols), 'warnings': warnings, 'unresolved': unresolved,
+                'repository_url': snapshot.repository_url, 'repository_full_name': snapshot.repository_full_name,
+                'repository_ref': snapshot.repository_ref, 'repository_sha': snapshot.repository_sha}
 
 
 @router.get('/projects/{project_id}/snapshots/{snapshot_id}')
@@ -221,7 +237,9 @@ def get_snapshot(project_id: str, snapshot_id: str, user=Depends(current_user)):
         snapshot = snapshot_for(db, project_id, snapshot_id)
         files = json.loads(snapshot.files)
         symbols, _, warnings, _ = index(files)
-        return {'id': snapshot.id, 'label': snapshot.label, 'files': files, 'symbols': sorted(symbols), 'warnings': warnings}
+        return {'id': snapshot.id, 'label': snapshot.label, 'files': files, 'symbols': sorted(symbols), 'warnings': warnings,
+                'repository_url': snapshot.repository_url, 'repository_full_name': snapshot.repository_full_name,
+                'repository_ref': snapshot.repository_ref, 'repository_sha': snapshot.repository_sha}
 
 
 class JobInput(BaseModel):

@@ -98,6 +98,12 @@ Latest continuation validation (2026-12-10): Python **136 passed, 17 skipped**; 
 
 The separate Google and GitHub controls use Auth.js server-side OAuth handlers. The protected workspace surfaces FastAPI authentication failures with safe reauthentication guidance; automated authenticated browser acceptance remains operator-controlled.
 
+### GitHub import access and provenance
+
+Public imports work without a GitHub credential. If configured, `CODEPULSE_GITHUB_TOKEN` is a backend-only fine-grained token (repository metadata and contents read access) used for authenticated API calls, higher rate limits, and private repositories; it must never be exposed to the frontend. GitHub metadata is cached briefly and branch/commit lists are cached for 120 seconds. Rate-limit reset times and temporary upstream failures are returned as retryable, sanitized errors. The repository archive remains bounded by the 12 MB Render budget.
+
+Every GitHub snapshot stores its canonical repository URL, full name, and selected ref. A project rejects a snapshot from a different known GitHub repository, preventing accidental mixing of unrelated histories. ZIP snapshots remain supported but have no GitHub identity.
+
 The controlled mutation benchmark is a small trusted fixture and is not real-world accuracy certification. Static analysis has known limits for reflection, dynamic imports, monkeypatching, inheritance dispatch, and ambiguous calls. AI-generated explanations and patches remain experimental until source evidence and unchanged-test verification pass.
 
 ## Documentation

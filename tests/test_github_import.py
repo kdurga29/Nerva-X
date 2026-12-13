@@ -10,6 +10,7 @@ from codepulse import api, integrations
 
 def test_large_public_repository_is_rejected_before_archive_download(monkeypatch):
     calls = []
+    integrations._github_cache.clear()
 
     def fake_fetch(url, limit):
         calls.append((url, limit))
@@ -23,6 +24,8 @@ def test_large_public_repository_is_rejected_before_archive_download(monkeypatch
 
 
 def test_github_error_is_returned_without_generic_message(monkeypatch):
+    monkeypatch.setattr(api, 'github_identity', lambda url, ref: {
+        'url': url, 'full_name': 'kdurga29/TexVision-AI', 'ref': ref or 'main'})
     monkeypatch.setattr(api, 'github_archive', lambda url, ref: (_ for _ in ()).throw(
         ValueError('GitHub reports this repository is about 552.2 MB and it exceeds Render’s 12 MB archive budget.')))
     with TestClient(api.app) as client:
@@ -30,6 +33,42 @@ def test_github_error_is_returned_without_generic_message(monkeypatch):
     assert response.status_code == 400
     assert '552.2 MB' in response.json()['detail']
     assert 'Repository import failed.' not in response.json()['detail']
+
+
+def test_explicit_public_ref_avoids_github_api_metadata(monkeypatch):
+    calls = []
+    monkeypatch.delenv('CODEPULSE_GITHUB_TOKEN', raising=False)
+    monkeypatch.delenv('GITHUB_TOKEN', raising=False)
+
+    def fake_fetch(url, limit):
+        calls.append(url)
+        return b'zip'
+
+    monkeypatch.setattr(integrations, 'fetch', fake_fetch)
+    integrations.github_archive('https://github.com/pallets/flask', 'main')
+    assert calls == ['https://codeload.github.com/pallets/flask/zip/main']
+
+
+def test_backend_token_is_sent_only_to_github_api(monkeypatch):
+    requests = []
+    monkeypatch.setenv('CODEPULSE_GITHUB_TOKEN', 'token-not-printed')
+
+    class Response:
+        headers = {}
+        def __enter__(self): return self
+        def __exit__(self, *args): pass
+        def read(self, limit): return b'{}'
+
+    class Opener:
+        def open(self, request, timeout):
+            requests.append(request)
+            return Response()
+
+    monkeypatch.setattr(integrations.urllib.request, 'build_opener', lambda _: Opener())
+    integrations.fetch('https://api.github.com/repos/pallets/flask', 1000)
+    integrations.fetch('https://codeload.github.com/pallets/flask/zip/main', 1000)
+    assert requests[0].get_header('Authorization') == 'Bearer token-not-printed'
+    assert requests[1].get_header('Authorization') is None
 
 
 def test_zip_import_still_accepts_small_source_archive():
