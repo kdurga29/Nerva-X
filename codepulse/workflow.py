@@ -42,7 +42,7 @@ def agent_steps(files, symbol, question, trace, deadline, evidence=None, control
     schema['properties']['steps']['maxItems'] = 1
     schema['$defs']['InvestigationStep']['properties']['symbol']['enum'] = allowed + [None]
     kwargs = {'control':control} if control else {}
-    generation = generate(prompt, schema=schema, max_tokens=120,
+    generation = generate(prompt, schema=schema, max_tokens=256,
                           timeout=max(1, min(90, int(deadline-time.monotonic())-45)), **kwargs)
     plan = InvestigationPlan.model_validate_json(generation['text'])
     # Validate the entire plan before executing any model-selected action.
@@ -118,10 +118,10 @@ def investigate(files, symbol, question, agentic=False, control=None):
         answer = assistant(files, question, remaining, observations=trace, prepared=(evidence, retrieval),
                            **({'control':control} if control else {}))
     except (RuntimeError, OSError, ValueError) as error:
-        answer = {'answer': 'Local model unavailable. Retrieved source and static recommendations remain available.',
+        answer = {'answer': 'AI provider unavailable. Retrieved source and static recommendations remain available.',
                   'mode': 'model unavailable', 'error':str(error)[:400]}
         logger.warning('explanation_failed category=%s', type(error).__name__)
-    trace.append({'action': 'explain', 'kind': 'unverified hypothesis' if answer['mode'].startswith('local model') else 'observed fact',
+    trace.append({'action': 'explain', 'kind': 'unverified hypothesis' if 'source-validated excerpts' in answer['mode'] else 'observed fact',
         'status': 'unavailable' if answer['mode'] == 'model unavailable' else 'completed',
         'detail': {'answer': answer['answer'], 'mode': answer['mode'], 'citations_in_answer': answer.get('citations_in_answer', [])}})
     logger.info('investigation_complete elapsed=%.3f mode=%s agent=%s', time.monotonic()-started, answer['mode'], agent_status)

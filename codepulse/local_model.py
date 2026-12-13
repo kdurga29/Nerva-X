@@ -115,7 +115,7 @@ def candidate(files, path, instruction, feedback=None, control=None):
             ast.parse(result.corrected, filename=path)
             validate_candidate_contract(original,result.corrected)
     except (OSError, KeyError, ValueError, SyntaxError) as error:
-        rejected=RuntimeError('Local model returned no valid candidate: '+str(error)[:300])
+        rejected=RuntimeError('AI provider returned no valid candidate: '+str(error)[:300])
         rejected.generation={k:v for k,v in locals().get('generation',{}).items() if k!='text'}
         rejected.proposal=locals().get('proposal').model_dump() if locals().get('proposal') else None
         raise rejected from error

@@ -15,7 +15,7 @@ def capabilities():
     model=os.getenv('CODEPULSE_OLLAMA_MODEL','')
     from codepulse.inference import _groq_key
     groq_key=bool(_groq_key())
-    groq_model=os.getenv('CODEPULSE_GROQ_MODEL','openai/gpt-oss-20b')
+    groq_model=os.getenv('CODEPULSE_GROQ_MODEL','openai/gpt-oss-120b')
     embedding=os.getenv('CODEPULSE_EMBEDDING_MODEL','')
     profile=os.getenv('CODEPULSE_RUNTIME_PROFILE','custom')
     autostart=os.getenv('CODEPULSE_OLLAMA_AUTOSTART')=='1'

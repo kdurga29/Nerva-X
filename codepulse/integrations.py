@@ -151,11 +151,11 @@ def assistant(files,query,timeout=30,observations=None,prepared=None,control=Non
                 p=selected[0]
                 control.update('answer',85,f"Source excerpt: {p['file']}:{p['line']}\n{p['quote']}")
                 streamed.add(i)
-    generated = generate(prompt,schema=schema,max_tokens=65,timeout=timeout,on_chunk=partial,**kwargs)
+    generated = generate(prompt,schema=schema,max_tokens=256,timeout=timeout,on_chunk=partial,**kwargs)
     answer=json.loads(generated['text'])
     selected=validate_quotations(files,passages,answer.get('selections'))
     cited=list(dict.fromkeys(f"{p['file']}:{p['line']}" for p in selected))
-    text=('Source-grounded observations selected by the local model:\n\n'+'\n\n'.join(
+    text=('Source-grounded observations selected by the configured AI provider:\n\n'+'\n\n'.join(
         f"{p['file']}:{p['line']}\n{p['quote']}" for p in selected)) if selected else 'I cannot establish an answer from these source excerpts.'
     text+='\n\nUncertainty: these excerpts show source behavior only. They do not establish runtime results, a complete repository explanation or a verified root cause.'
     return {'evidence':evidence,'answer':text,'mode':f'{configured_provider()} model, source-validated excerpts',

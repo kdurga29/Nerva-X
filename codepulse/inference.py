@@ -14,7 +14,7 @@ class ModelUnavailable(RuntimeError):
     pass
 
 
-GROQ_DEFAULT_MODEL = 'openai/gpt-oss-20b'
+GROQ_DEFAULT_MODEL = 'openai/gpt-oss-120b'
 
 
 def configured_provider():
@@ -45,8 +45,17 @@ def generate(prompt, *, schema=None, max_tokens=500, timeout=30, control=None, o
         raise ValueError('Local inference request exceeds its execution budget.')
     provider = configured_provider()
     if provider == 'groq':
-        return _generate_groq(prompt, schema=schema, max_tokens=max_tokens, timeout=timeout,
-                              control=control, on_chunk=on_chunk)
+        try:
+            return _generate_groq(prompt, schema=schema, max_tokens=max_tokens, timeout=timeout,
+                                  control=control, on_chunk=on_chunk)
+        except ModelUnavailable as error:
+            # Groq can reject a first structured response during constrained
+            # decoding. Retry once with an explicit JSON-only instruction.
+            if schema is not None and 'json' in str(error).lower():
+                return _generate_groq(prompt + '\nReturn only the requested JSON object; do not include prose or markdown.',
+                                      schema=schema, max_tokens=max_tokens, timeout=timeout,
+                                      control=control, on_chunk=on_chunk)
+            raise
     if not os.getenv('CODEPULSE_OLLAMA_MODEL'):
         raise ModelUnavailable('No AI provider is configured.')
     from codepulse.model_lifecycle import (MODEL_LOCK, ModelMemoryUnavailable,
@@ -184,9 +193,9 @@ def _generate_groq(prompt, *, schema=None, max_tokens=500, timeout=30, control=N
                'messages': [{'role': 'user', 'content': prompt}],
                'max_tokens': max_tokens, 'temperature': 0.1}
     if schema is not None:
-        # JSON Object Mode is supported by the selected model; Pydantic and
-        # citation/edit allowlists remain the authoritative validators.
-        payload['response_format'] = {'type': 'json_object'}
+        payload['response_format'] = {'type': 'json_schema', 'json_schema': {
+            'name': 'codepulse_structured_response', 'strict': True,
+            'schema': _strict_json_schema(schema)}}
     started = time.monotonic()
     try:
         from groq import Groq
@@ -195,6 +204,8 @@ def _generate_groq(prompt, *, schema=None, max_tokens=500, timeout=30, control=N
         text = response.choices[0].message.content
         if not isinstance(text, str) or not text.strip():
             raise ValueError('empty response')
+        if schema is not None:
+            json.loads(text)
         if control:
             control.check()
         if on_chunk:
@@ -236,6 +247,25 @@ def _generate_groq(prompt, *, schema=None, max_tokens=500, timeout=30, control=N
 def _safe_request_id(value):
     value = str(value or 'unavailable')
     return value[:120] if all(32 <= ord(char) < 127 for char in value) else 'unavailable'
+
+
+def _strict_json_schema(schema):
+    """Normalize Pydantic/handwritten schemas for Groq strict JSON mode."""
+    import copy
+    normalized = copy.deepcopy(schema)
+    def visit(node):
+        if isinstance(node, dict):
+            properties = node.get('properties')
+            if isinstance(properties, dict):
+                node['required'] = list(properties)
+                node['additionalProperties'] = False
+            for value in node.values():
+                visit(value)
+        elif isinstance(node, list):
+            for value in node:
+                visit(value)
+    visit(normalized)
+    return normalized
 
 
 def _groq_error_detail(error, secret):

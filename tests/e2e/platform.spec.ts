@@ -83,7 +83,7 @@ test('account, ZIP snapshots, comparison, source, history, candidate approval an
  await page.getByRole('button',{name:'Regression Lab',exact:true}).click();await expect(page.getByText('Imported test execution is disabled.',{exact:false})).toBeVisible();
  await page.getByRole('button',{name:'Fix Studio',exact:true}).click();await page.getByRole('combobox',{name:/^Source file/}).selectOption('shop.py');
  await page.getByLabel('Proposed correction').fill(files['shop.py']);await page.getByLabel('Root-cause hypothesis and supporting evidence').fill('shop.py:2 subtracts rather than adds. Candidate is unverified.');
- await page.getByRole('button',{name:'Ask local model'}).click();await expect(page.getByRole('alert').filter({hasText:/Local model unavailable/})).toBeVisible();
+ await page.getByRole('button',{name:'Ask local model'}).click();await expect(page.getByRole('alert').filter({hasText:/AI provider unavailable/})).toBeVisible();
  await page.getByRole('button',{name:'Prepare patch'}).click();await expect(page.getByRole('heading',{name:'Candidate · proposed'})).toBeVisible();
  await page.getByRole('button',{name:'Approve candidate'}).click();await expect(page.getByRole('heading',{name:'Candidate · approved'})).toBeVisible();
  await page.getByRole('button',{name:'Request verification'}).click();await expect(page.getByRole('alert').filter({hasText:/Imported execution is disabled/})).toBeVisible();

@@ -304,7 +304,7 @@ def explain_source(data: Question):
         validate(data.files)
         return assistant(data.files, data.query)
     except Exception:
-        raise HTTPException(503, 'Source assistant unavailable. Check local model configuration and server logs.')
+        raise HTTPException(503, 'Source assistant unavailable. Check AI provider configuration and server logs.')
 
 
 app.include_router(router)

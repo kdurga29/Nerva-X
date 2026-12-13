@@ -6,9 +6,11 @@ from codepulse import inference
 
 
 class Completion:
-    model = 'openai/gpt-oss-20b'
-    choices = [types.SimpleNamespace(message=types.SimpleNamespace(content='{"ok": true}'))]
+    model = 'openai/gpt-oss-120b'
     usage = types.SimpleNamespace(completion_tokens=3, prompt_tokens=4)
+
+    def __init__(self, content='{"ok": true}'):
+        self.choices = [types.SimpleNamespace(message=types.SimpleNamespace(content=content))]
 
 
 def install_fake_sdk(monkeypatch, create):
@@ -39,9 +41,10 @@ def test_groq_generation_is_backend_only_and_structured(monkeypatch):
     monkeypatch.delenv('CODEPULSE_OLLAMA_MODEL', raising=False)
     result = inference.generate('return JSON', schema={'type': 'object'}, max_tokens=20, timeout=5)
     assert result['provider'] == 'groq'
-    assert result['model'] == 'openai/gpt-oss-20b'
+    assert result['model'] == 'openai/gpt-oss-120b'
     assert fake.last_key == 'test-secret'
-    assert seen['response_format'] == {'type': 'json_object'}
+    assert seen['response_format']['type'] == 'json_schema'
+    assert seen['response_format']['json_schema']['strict'] is True
     assert 'test-secret' not in repr(result)
 
 
@@ -68,3 +71,35 @@ def test_ollama_remains_selectable(monkeypatch):
     monkeypatch.setenv('CODEPULSE_OLLAMA_MODEL', 'local-coder')
     monkeypatch.setenv('CODEPULSE_AI_PROVIDER', 'ollama')
     assert inference.configured_provider() == 'ollama'
+
+
+def test_structured_json_validation_gets_one_bounded_retry(monkeypatch):
+    calls = []
+
+    def create(payload):
+        calls.append(payload)
+        if len(calls) == 1:
+            raise UpstreamError(400, 'Failed to validate JSON')
+        return Completion()
+
+    install_fake_sdk(monkeypatch, create)
+    monkeypatch.setenv('GROQ_API_KEY', 'test-secret')
+    result = inference.generate('return JSON', schema={'type': 'object'}, timeout=5)
+    assert result['provider'] == 'groq'
+    assert len(calls) == 2
+
+
+def test_repository_assistant_and_patch_paths_use_structured_sdk(monkeypatch):
+    from codepulse.integrations import assistant
+    from codepulse.local_model import candidate
+    responses = iter([Completion('{"selections":[0],"uncertain":true}'),
+                      Completion('{"edits":[{"old":"    return a - b","new":"    return a + b"}],"explanation":"Fixes the arithmetic in core.py:2."}')])
+    install_fake_sdk(monkeypatch, lambda payload: next(responses))
+    monkeypatch.setenv('GROQ_API_KEY', 'test-secret')
+    files = {'core.py': 'def total(a, b):\n    return a - b\n'}
+    evidence = [{'file': 'core.py', 'line': 1, 'end': 2, 'text': files['core.py']}]
+    answer = assistant(files, 'How does total work?', prepared=(evidence, {}))
+    assert answer['citation_check'].startswith('exact snapshot')
+    monkeypatch.setattr('codepulse.local_model.retrieve', lambda *args: [])
+    patch = candidate(files, 'core.py', 'Fix total arithmetic')
+    assert patch['corrected'].endswith('return a + b\n')

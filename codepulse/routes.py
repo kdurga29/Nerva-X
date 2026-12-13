@@ -488,7 +488,7 @@ def generate_patch(project_id: str, data: GeneratePatchInput, user=Depends(curre
             db.commit()
             return patch_view(patch)
     except (RuntimeError, ValueError):
-        raise HTTPException(503, 'Local model unavailable or candidate invalid. Configure Ollama and a local coding model, or prepare a candidate manually.')
+        raise HTTPException(503, 'AI provider unavailable or candidate invalid. Configure Groq or Ollama, or prepare a candidate manually.')
 
 
 class RepairInput(GeneratePatchInput):

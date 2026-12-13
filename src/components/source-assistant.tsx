@@ -7,7 +7,7 @@ type Investigation={answer:string;answer_mode:string;error?:string;citations:str
 type Task={id:string;state:string;progress:number;message:string;elapsed_seconds:number;error?:string;result:Investigation|null;events:{stage:string;message:string;elapsed_seconds:number}[]};
 const active=(task:Task|null)=>!!task&&['queued','running'].includes(task.state);
 
-export function SourceAssistant({root,snapshot,modelConfigured}:{root:string;snapshot:Snapshot|null;modelConfigured:boolean}){
+export function SourceAssistant({root,snapshot,modelConfigured,provider}:{root:string;snapshot:Snapshot|null;modelConfigured:boolean;provider:string}){
  const [symbol,setSymbol]=useState(''),[question,setQuestion]=useState(''),[agentic,setAgentic]=useState(false),[starting,setStarting]=useState(false);
  const [task,setTask]=useState<Task|null>(null),[error,setError]=useState(''),[timeout,setTimeoutSeconds]=useState('180');
  const busy=starting||active(task),result=task?.result;
@@ -47,8 +47,9 @@ export function SourceAssistant({root,snapshot,modelConfigured}:{root:string;sna
   <p>Ask about the entire repository or focus on one function. The model selects exact source passages; their text and line numbers are validated against your snapshot. Excerpts may only partially answer your question and do not prove runtime behavior.</p>
   <label>Function to investigate (optional)<select value={symbol} disabled={busy||!snapshot?.symbols?.length} onChange={e=>setSymbol(e.target.value)}><option value="">Entire repository</option>{snapshot?.symbols?.map(s=><option key={s} value={s}>{s}</option>)}</select>{!snapshot&&<small className="muted">Import a snapshot first to choose a function.</small>}{snapshot&&!snapshot.symbols?.length&&<small className="muted">No functions were indexed in this snapshot.</small>}</label>
   <label>Question<textarea value={question} disabled={busy} maxLength={1000} onChange={e=>setQuestion(e.target.value)} placeholder="How are requests prepared and sent?"/></label>
-  <label className="checkbox-row"><input type="checkbox" checked={agentic} disabled={busy||!modelConfigured} onChange={e=>setAgentic(e.target.checked)}/><span>Let the local model choose read-only investigation steps</span></label>
-  {!modelConfigured&&<p className="notice">Local AI is unavailable or not configured. You can still retrieve source evidence.</p>}
+  <label className="checkbox-row"><input type="checkbox" checked={agentic} disabled={busy||!modelConfigured} onChange={e=>setAgentic(e.target.checked)}/><span>Let the configured AI provider choose read-only investigation steps</span></label>
+  {!modelConfigured&&<p className="notice">AI assistance is unavailable or not configured. You can still retrieve source evidence.</p>}
+  {provider==='groq'&&<p className="muted">Using Groq for AI processing; source excerpts and prompts are sent to the external provider.</p>}
   <label className="assistant-timeout">Investigation time limit<select value={timeout} disabled={busy} onChange={e=>setTimeoutSeconds(e.target.value)}><option value="60">1 minute</option><option value="120">2 minutes</option><option value="180">3 minutes</option></select></label>
   <div className="actions"><Button disabled={busy||!snapshot||!question.trim()} onClick={()=>void investigate()}>Investigate source ↗</Button>{busy&&task&&<Button variant="outline" onClick={()=>void cancel()}>Cancel investigation</Button>}</div>
   {error&&<p className="error-text" role="alert">{error}</p>}

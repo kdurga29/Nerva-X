@@ -43,7 +43,7 @@ services:
       - key: CODEPULSE_AI_PROVIDER
         value: auto
       - key: CODEPULSE_GROQ_MODEL
-        value: openai/gpt-oss-20b
+        value: openai/gpt-oss-120b
       - key: GROQ_API_KEY
         sync: false
       - key: CODEPULSE_SANDBOX_VALIDATED

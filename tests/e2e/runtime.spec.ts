@@ -39,7 +39,7 @@ test('actual local agent, generated patch, approval and isolated regression resu
  await page.getByRole('button',{name:'AI Code Assistant',exact:true}).click();
  await page.getByLabel('Function to investigate').selectOption('core.total');
  await page.getByLabel('Question',{exact:true}).fill('Trace total and recommend its regression tests. Cite source.');
- await page.getByLabel('Let the local model choose read-only investigation steps').check();
+ await page.getByLabel('Let the configured AI provider choose read-only investigation steps').check();
  const investigationResponse=page.waitForResponse(r=>r.url().endsWith('/investigations')&&r.request().method()==='POST',{timeout:190000});
  await page.getByRole('button',{name:'Investigate source'}).click();
  const investigated=await investigationResponse;

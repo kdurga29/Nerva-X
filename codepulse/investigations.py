@@ -91,7 +91,7 @@ def execute(task, files, symbol, question, agentic):
             if task.state not in TERMINAL:
                 task.result = result
                 task.state, task.progress = 'completed', 100
-                task.message = 'Answer ready' if result['answer_mode'].startswith('local model') else 'Source evidence ready; see the model status below'
+                task.message = 'Answer ready' if 'source-validated excerpts' in result['answer_mode'] else 'Source evidence ready; see the AI provider status below'
     except InvestigationStopped as error:
         with lock:
             if task.state not in TERMINAL:
@@ -107,7 +107,7 @@ def execute(task, files, symbol, question, agentic):
         with lock:
             if task.state not in TERMINAL:
                 task.state = 'failed'
-                task.error = task.message = 'Investigation failed. Check the selected snapshot, local model service and server logs, then retry.'
+                task.error = task.message = 'Investigation failed. Check the selected snapshot, AI provider and server logs, then retry.'
     finally:
         # Release source references and prevent expired queued jobs from running.
         logger.info('investigation_terminal id=%s state=%s elapsed=%.3f', task.id, task.state, time.monotonic()-task.control.started)
