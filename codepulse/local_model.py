@@ -89,7 +89,7 @@ def candidate(files, path, instruction, feedback=None, control=None):
               'Return JSON with edits (old/new exact source-span replacements) and explanation (an unverified root-cause hypothesis with file:line citations). '
               'Keep edits minimal. Choose one exact complete statement span from the schema for old. Never replace only part of a multiline statement or function header. New text must preserve Python indentation. '
               'Preserve signatures/defaults and return wrappers, especially enumerate. Correct argument forwarding rather than removing enumeration. '
-              'Never claim verification or invent test outcomes.\n' + json.dumps({
+              'Emit exactly one edit and a concise explanation of at most 80 words. Never claim verification or invent test outcomes.\n' + json.dumps({
                   'request': instruction, 'file': path, 'source_start_line':source_line,
                   'original_editable_region':focused,'imports':imports,'evidence': evidence,
                   'observed_failure_feedback':str(feedback or '')[:3000]}))
@@ -106,7 +106,10 @@ def candidate(files, path, instruction, feedback=None, control=None):
         if not lines:
             raise ValueError('The file has no unique source line for a bounded edit.')
         schema['$defs']['Edit']['properties']['old']['enum']=lines
-        generation = generate(prompt, schema=schema, max_tokens=600, timeout=180, **({'control':control} if control else {}))
+        schema['properties']['edits']['maxItems']=1
+        generation = generate(prompt, schema=schema, max_tokens=900, max_completion_tokens=1536,
+                              reasoning_effort='low', include_reasoning=False, timeout=180,
+                              **({'control':control} if control else {}))
         proposal = EditProposal.model_validate_json(generation['text'])
         if any(edit.old not in lines for edit in proposal.edits):
             raise ValueError('Model edit is outside the requested function or unique source-line allowlist.')
@@ -114,8 +117,17 @@ def candidate(files, path, instruction, feedback=None, control=None):
         if path.endswith('.py'):
             ast.parse(result.corrected, filename=path)
             validate_candidate_contract(original,result.corrected)
-    except (OSError, KeyError, ValueError, SyntaxError) as error:
-        rejected=RuntimeError('AI provider returned no valid candidate: '+str(error)[:300])
+    except (OSError, KeyError, ValueError, SyntaxError, RuntimeError) as error:
+        metadata=locals().get('generation',{})
+        if metadata.get('completion') == 'token budget reached':
+            reason='AI response was truncated at its token limit.'
+        elif isinstance(error, json.JSONDecodeError) or 'json' in str(error).lower():
+            reason='AI response failed structured JSON validation.'
+        elif 'outside the requested function' in str(error) or 'preserve' in str(error).lower():
+            reason='AI patch failed source-contract validation.'
+        else:
+            reason='AI provider could not produce a valid candidate.'
+        rejected=RuntimeError(reason + ' ' + str(error)[:240])
         rejected.generation={k:v for k,v in locals().get('generation',{}).items() if k!='text'}
         rejected.proposal=locals().get('proposal').model_dump() if locals().get('proposal') else None
         raise rejected from error

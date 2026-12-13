@@ -92,6 +92,17 @@ def test_structured_json_validation_gets_one_bounded_retry(monkeypatch):
     assert len(calls) == 2
 
 
+def test_truncated_structured_response_is_actionable(monkeypatch):
+    class Truncated:
+        choices = [types.SimpleNamespace(message=types.SimpleNamespace(content='{'), finish_reason='length')]
+        usage = types.SimpleNamespace(completion_tokens=4, prompt_tokens=4)
+
+    install_fake_sdk(monkeypatch, lambda payload: Truncated())
+    monkeypatch.setenv('GROQ_API_KEY', 'test-secret')
+    with pytest.raises(inference.ModelUnavailable, match='truncated'):
+        inference.generate('return JSON', schema={'type': 'object'}, timeout=5)
+
+
 def test_repository_assistant_and_patch_paths_use_structured_sdk(monkeypatch):
     from codepulse.integrations import assistant
     from codepulse.local_model import candidate

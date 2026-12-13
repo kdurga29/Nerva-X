@@ -224,9 +224,11 @@ def run_item(key, lease):
             sync_analysis(key)
     except InvestigationStopped as error:
         publish(key, lease, state=error.state, error=str(error), message=str(error))
-    except Exception:
-        logger.error('work_failed id=%s', key)
-        publish(key, lease, state='failed', error='Background operation failed. Check service logs and retry.', message='Background operation failed')
+    except Exception as error:
+        logger.exception('work_failed id=%s category=%s', key, type(error).__name__)
+        from codepulse.inference import safe_ai_error
+        detail = safe_ai_error(error)
+        publish(key, lease, state='failed', error=detail, message=detail[:120])
     finally:
         stopped.set()
         observer.join(timeout=1)

@@ -14,6 +14,25 @@ class ModelUnavailable(RuntimeError):
     pass
 
 
+def safe_ai_error(error):
+    """Return actionable categories without leaking source or stack details."""
+    text = str(error).strip()
+    lower = text.lower()
+    if text.startswith('Groq '):
+        return text[:400]
+    if 'truncated at its token limit' in lower or 'token budget reached' in lower:
+        return 'AI response was truncated at its token limit.'
+    if 'structured json validation' in lower or 'failed json' in lower:
+        return 'AI response failed structured JSON validation.'
+    if 'source-contract validation' in lower or 'outside the requested function' in lower:
+        return 'AI patch failed source-contract validation.'
+    if 'citation' in lower or 'snapshot text' in lower:
+        return 'AI source citation validation failed.'
+    if 'provider' in lower or isinstance(error, ModelUnavailable):
+        return 'AI provider failed; check the server logs for the sanitized upstream request ID.'
+    return 'AI operation failed; check the server logs for details.'
+
+
 GROQ_DEFAULT_MODEL = 'openai/gpt-oss-120b'
 
 
@@ -40,21 +59,26 @@ def _groq_key():
     return value
 
 
-def generate(prompt, *, schema=None, max_tokens=500, timeout=30, control=None, on_chunk=None):
+def generate(prompt, *, schema=None, max_tokens=500, timeout=30, control=None, on_chunk=None,
+             max_completion_tokens=None, reasoning_effort=None, include_reasoning=None):
     if len(prompt.encode()) > 100000 or not 1 <= max_tokens <= 4096 or not 1 <= timeout <= 180:
         raise ValueError('Local inference request exceeds its execution budget.')
     provider = configured_provider()
     if provider == 'groq':
         try:
             return _generate_groq(prompt, schema=schema, max_tokens=max_tokens, timeout=timeout,
-                                  control=control, on_chunk=on_chunk)
+                                  control=control, on_chunk=on_chunk,
+                                  max_completion_tokens=max_completion_tokens,
+                                  reasoning_effort=reasoning_effort, include_reasoning=include_reasoning)
         except ModelUnavailable as error:
             # Groq can reject a first structured response during constrained
             # decoding. Retry once with an explicit JSON-only instruction.
-            if schema is not None and 'json' in str(error).lower():
+            if schema is not None and ('json' in str(error).lower() or 'truncated' in str(error).lower()):
                 return _generate_groq(prompt + '\nReturn only the requested JSON object; do not include prose or markdown.',
                                       schema=schema, max_tokens=max_tokens, timeout=timeout,
-                                      control=control, on_chunk=on_chunk)
+                                      control=control, on_chunk=on_chunk,
+                                      max_completion_tokens=min(4096, (max_completion_tokens or max_tokens) * 2),
+                                      reasoning_effort=reasoning_effort, include_reasoning=include_reasoning)
             raise
     if not os.getenv('CODEPULSE_OLLAMA_MODEL'):
         raise ModelUnavailable('No AI provider is configured.')
@@ -179,7 +203,8 @@ def _generate_locked(prompt, *, schema=None, max_tokens=500, timeout=30, control
             'completion': 'token budget reached' if result.get('done_reason')=='length' else 'complete'}
 
 
-def _generate_groq(prompt, *, schema=None, max_tokens=500, timeout=30, control=None, on_chunk=None):
+def _generate_groq(prompt, *, schema=None, max_tokens=500, timeout=30, control=None, on_chunk=None,
+                   max_completion_tokens=None, reasoning_effort=None, include_reasoning=None):
     key = _groq_key()
     if not key:
         raise ModelUnavailable('Groq is not configured on the backend.')
@@ -191,7 +216,11 @@ def _generate_groq(prompt, *, schema=None, max_tokens=500, timeout=30, control=N
         timeout = min(timeout, max(1, int(control.remaining())))
     payload = {'model': model,
                'messages': [{'role': 'user', 'content': prompt}],
-               'max_tokens': max_tokens, 'temperature': 0.1}
+               'max_completion_tokens': max_completion_tokens or max_tokens, 'temperature': 0.1}
+    if reasoning_effort:
+        payload['reasoning_effort'] = reasoning_effort
+    if include_reasoning is not None:
+        payload['include_reasoning'] = include_reasoning
     if schema is not None:
         payload['response_format'] = {'type': 'json_schema', 'json_schema': {
             'name': 'codepulse_structured_response', 'strict': True,
@@ -202,10 +231,17 @@ def _generate_groq(prompt, *, schema=None, max_tokens=500, timeout=30, control=N
         client = Groq(api_key=key, timeout=timeout, max_retries=0)
         response = client.chat.completions.create(**payload)
         text = response.choices[0].message.content
+        choice = response.choices[0]
+        finish_reason = getattr(choice, 'finish_reason', None)
         if not isinstance(text, str) or not text.strip():
             raise ValueError('empty response')
         if schema is not None:
-            json.loads(text)
+            try:
+                json.loads(text)
+            except json.JSONDecodeError as error:
+                if finish_reason == 'length':
+                    raise ModelUnavailable('AI response was truncated at its token limit.') from error
+                raise ModelUnavailable('AI response failed structured JSON validation.') from error
         if control:
             control.check()
         if on_chunk:
@@ -214,8 +250,11 @@ def _generate_groq(prompt, *, schema=None, max_tokens=500, timeout=30, control=N
                 'elapsed_seconds': round(time.monotonic() - started, 3),
                 'verified': False, 'generated_tokens': getattr(response.usage, 'completion_tokens', None) if response.usage else None,
                 'prompt_tokens': getattr(response.usage, 'prompt_tokens', None) if response.usage else None,
-                'completion': 'complete'}
+                'finish_reason': finish_reason,
+                'completion': 'token budget reached' if finish_reason == 'length' else 'complete'}
     except Exception as error:
+        if isinstance(error, ModelUnavailable):
+            raise
         status = getattr(error, 'status_code', None)
         request_id = getattr(error, 'request_id', None)
         response = getattr(error, 'response', None)

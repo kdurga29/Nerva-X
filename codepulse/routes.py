@@ -362,8 +362,9 @@ def investigate(project_id: str, data: InvestigationInput, user=Depends(current_
         return run(files, data.symbol, data.question, agentic=data.agentic)
     except ValueError as error:
         raise HTTPException(400, str(error))
-    except Exception:
-        raise HTTPException(503, 'Investigation could not reach the configured AI provider.')
+    except Exception as error:
+        from codepulse.inference import safe_ai_error
+        raise HTTPException(503, 'AI investigation failed: ' + safe_ai_error(error))
 
 
 @router.post('/projects/{project_id}/investigations', status_code=202)
@@ -470,7 +471,7 @@ def generate_patch(project_id: str, data: GeneratePatchInput, user=Depends(curre
             while time.monotonic()<deadline:
                 state=view(key,user.id,project_id)
                 if not state or state['state'] in {'failed','cancelled','timed_out'}:
-                    raise RuntimeError('Candidate background operation did not complete.')
+                    raise RuntimeError((state or {}).get('error') or 'Candidate background operation did not complete.')
                 if state['state']=='completed':break
                 time.sleep(.25)
             else:
@@ -487,8 +488,9 @@ def generate_patch(project_id: str, data: GeneratePatchInput, user=Depends(curre
             patch.verification=json.dumps({'verified':False,'generation':result['generation']})
             db.commit()
             return patch_view(patch)
-    except (RuntimeError, ValueError):
-        raise HTTPException(503, 'AI provider unavailable or candidate invalid. Configure Groq or Ollama, or prepare a candidate manually.')
+    except (RuntimeError, ValueError) as error:
+        from codepulse.inference import safe_ai_error
+        raise HTTPException(503, 'AI patch generation failed: ' + safe_ai_error(error))
 
 
 class RepairInput(GeneratePatchInput):
