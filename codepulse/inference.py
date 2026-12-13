@@ -6,8 +6,6 @@ import http.client
 import socket
 import threading
 import logging
-from urllib.error import HTTPError, URLError
-import urllib.request
 
 logger = logging.getLogger('codepulse.inference')
 
@@ -189,19 +187,12 @@ def _generate_groq(prompt, *, schema=None, max_tokens=500, timeout=30, control=N
         # JSON Object Mode is supported by the selected model; Pydantic and
         # citation/edit allowlists remain the authoritative validators.
         payload['response_format'] = {'type': 'json_object'}
-    request = urllib.request.Request(
-        'https://api.groq.com/openai/v1/chat/completions',
-        data=json.dumps(payload).encode(),
-        headers={'Authorization': f'Bearer {key}', 'Content-Type': 'application/json'},
-        method='POST')
     started = time.monotonic()
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            if response.status != 200:
-                raise ModelUnavailable('Groq returned an unexpected response.')
-            raw = response.read(700000)
-        result = json.loads(raw)
-        text = result['choices'][0]['message']['content']
+        from groq import Groq
+        client = Groq(api_key=key, timeout=timeout, max_retries=0)
+        response = client.chat.completions.create(**payload)
+        text = response.choices[0].message.content
         if not isinstance(text, str) or not text.strip():
             raise ValueError('empty response')
         if control:
@@ -210,24 +201,49 @@ def _generate_groq(prompt, *, schema=None, max_tokens=500, timeout=30, control=N
             on_chunk(text)
         return {'text': text, 'model': model, 'provider': 'groq',
                 'elapsed_seconds': round(time.monotonic() - started, 3),
-                'verified': False, 'generated_tokens': result.get('usage', {}).get('completion_tokens'),
-                'prompt_tokens': result.get('usage', {}).get('prompt_tokens'), 'completion': 'complete'}
-    except HTTPError as error:
-        if error.code == 429:
-            raise ModelUnavailable('Groq rate limit reached. Try again later or use Ollama.') from None
-        if error.code == 401:
-            raise ModelUnavailable('Groq authentication failed. Check the backend configuration.') from None
-        if error.code == 403:
-            raise ModelUnavailable('Groq access was denied for this account or model.') from None
-        if error.code == 400:
-            raise ModelUnavailable('Groq rejected the request. Check the configured model and request limits.') from None
-        if error.code == 404:
-            raise ModelUnavailable('The configured Groq model was not found.') from None
-        raise ModelUnavailable('Groq is temporarily unavailable. Try again later.') from None
-    except (TimeoutError, socket.timeout):
-        raise ModelUnavailable('Groq request timed out. Try a shorter request or use Ollama.') from None
-    except (OSError, URLError, ValueError, KeyError, IndexError, TypeError, json.JSONDecodeError) as error:
-        if control:
-            control.check()
-        logger.warning('groq_failed model=%s type=%s elapsed=%.3f', model, type(error).__name__, time.monotonic()-started)
-        raise ModelUnavailable('Groq inference failed. Try again later or use Ollama.') from None
+                'verified': False, 'generated_tokens': getattr(response.usage, 'completion_tokens', None) if response.usage else None,
+                'prompt_tokens': getattr(response.usage, 'prompt_tokens', None) if response.usage else None,
+                'completion': 'complete'}
+    except Exception as error:
+        status = getattr(error, 'status_code', None)
+        request_id = getattr(error, 'request_id', None)
+        response = getattr(error, 'response', None)
+        if response is not None:
+            status = status or getattr(response, 'status_code', None)
+            headers = getattr(response, 'headers', {}) or {}
+            request_id = request_id or headers.get('x-request-id') or headers.get('cf-ray')
+        detail = _groq_error_detail(error, key)
+        logger.warning('groq_failed status=%s request_id=%s detail=%s type=%s elapsed=%.3f',
+                       status or 'none', _safe_request_id(request_id), detail,
+                       type(error).__name__, time.monotonic()-started)
+        if status == 429:
+            raise ModelUnavailable(f'Groq rate limit reached (HTTP 429; request_id={_safe_request_id(request_id)}).') from None
+        if status == 401:
+            raise ModelUnavailable(f'Groq authentication failed (HTTP 401; request_id={_safe_request_id(request_id)}).') from None
+        if status == 403:
+            raise ModelUnavailable(f'Groq access denied (HTTP 403; request_id={_safe_request_id(request_id)}): {detail}') from None
+        if status == 400:
+            raise ModelUnavailable(f'Groq rejected the request (HTTP 400; request_id={_safe_request_id(request_id)}): {detail}') from None
+        if status == 404:
+            raise ModelUnavailable(f'Groq model not found (HTTP 404; request_id={_safe_request_id(request_id)}): {detail}') from None
+        if isinstance(error, (TimeoutError, socket.timeout)) or type(error).__name__ in {'APITimeoutError', 'APITimeoutError'}:
+            raise ModelUnavailable('Groq request timed out. Try a shorter request or use Ollama.') from None
+        if type(error).__name__ in {'APIConnectionError', 'ConnectError'}:
+            raise ModelUnavailable('Groq connection failed. Try again later or use Ollama.') from None
+        raise ModelUnavailable(f'Groq inference failed (request_id={_safe_request_id(request_id)}): {detail}') from None
+
+
+def _safe_request_id(value):
+    value = str(value or 'unavailable')
+    return value[:120] if all(32 <= ord(char) < 127 for char in value) else 'unavailable'
+
+
+def _groq_error_detail(error, secret):
+    body = getattr(error, 'body', None)
+    if isinstance(body, dict):
+        body = body.get('error', body)
+        if isinstance(body, dict):
+            body = body.get('message') or body.get('code') or body.get('type')
+    detail = str(body or getattr(error, 'message', '') or type(error).__name__)
+    detail = detail.replace(secret, '[redacted]').replace('\n', ' ').replace('\r', ' ')
+    return detail[:240]
