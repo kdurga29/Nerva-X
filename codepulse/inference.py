@@ -24,7 +24,7 @@ def configured_provider():
     selected = os.getenv('CODEPULSE_AI_PROVIDER', 'auto').strip().lower()
     if selected not in {'auto', 'groq', 'ollama'}:
         selected = 'auto'
-    if selected == 'groq' or (selected == 'auto' and os.getenv('GROQ_API_KEY')):
+    if selected == 'groq' or (selected == 'auto' and _groq_key()):
         return 'groq'
     if selected == 'ollama' or os.getenv('CODEPULSE_OLLAMA_MODEL'):
         return 'ollama'
@@ -33,6 +33,13 @@ def configured_provider():
 
 def ai_configured():
     return configured_provider() is not None
+
+
+def _groq_key():
+    value = os.getenv('GROQ_API_KEY', '').strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in {'"', "'"}:
+        value = value[1:-1].strip()
+    return value
 
 
 def generate(prompt, *, schema=None, max_tokens=500, timeout=30, control=None, on_chunk=None):
@@ -166,7 +173,7 @@ def _generate_locked(prompt, *, schema=None, max_tokens=500, timeout=30, control
 
 
 def _generate_groq(prompt, *, schema=None, max_tokens=500, timeout=30, control=None, on_chunk=None):
-    key = os.getenv('GROQ_API_KEY')
+    key = _groq_key()
     if not key:
         raise ModelUnavailable('Groq is not configured on the backend.')
     model = os.getenv('CODEPULSE_GROQ_MODEL', GROQ_DEFAULT_MODEL).strip() or GROQ_DEFAULT_MODEL
@@ -208,8 +215,14 @@ def _generate_groq(prompt, *, schema=None, max_tokens=500, timeout=30, control=N
     except HTTPError as error:
         if error.code == 429:
             raise ModelUnavailable('Groq rate limit reached. Try again later or use Ollama.') from None
-        if error.code in {401, 403}:
+        if error.code == 401:
             raise ModelUnavailable('Groq authentication failed. Check the backend configuration.') from None
+        if error.code == 403:
+            raise ModelUnavailable('Groq access was denied for this account or model.') from None
+        if error.code == 400:
+            raise ModelUnavailable('Groq rejected the request. Check the configured model and request limits.') from None
+        if error.code == 404:
+            raise ModelUnavailable('The configured Groq model was not found.') from None
         raise ModelUnavailable('Groq is temporarily unavailable. Try again later.') from None
     except (TimeoutError, socket.timeout):
         raise ModelUnavailable('Groq request timed out. Try a shorter request or use Ollama.') from None

@@ -30,7 +30,7 @@ def test_groq_generation_is_backend_only_and_structured(monkeypatch):
         seen['payload'] = json.loads(request.data)
         return Response()
 
-    monkeypatch.setenv('GROQ_API_KEY', 'test-secret')
+    monkeypatch.setenv('GROQ_API_KEY', '  "test-secret"  ')
     monkeypatch.delenv('CODEPULSE_OLLAMA_MODEL', raising=False)
     monkeypatch.setattr(inference.urllib.request, 'urlopen', fake_open)
     result = inference.generate('return JSON', schema={'type': 'object'}, max_tokens=20, timeout=5)
@@ -51,6 +51,16 @@ def test_groq_rate_limit_is_sanitized(monkeypatch):
     with pytest.raises(inference.ModelUnavailable, match='rate limit') as error:
         inference.generate('test', timeout=5)
     assert 'test-secret' not in str(error.value)
+
+
+def test_groq_forbidden_is_not_misreported_as_authentication(monkeypatch):
+    def fake_open(request, timeout):
+        raise HTTPError(request.full_url, 403, 'forbidden', {}, None)
+
+    monkeypatch.setenv('GROQ_API_KEY', 'test-secret')
+    monkeypatch.setattr(inference.urllib.request, 'urlopen', fake_open)
+    with pytest.raises(inference.ModelUnavailable, match='access was denied'):
+        inference.generate('test', timeout=5)
 
 
 def test_ollama_remains_selectable(monkeypatch):
