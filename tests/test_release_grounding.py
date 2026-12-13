@@ -27,6 +27,8 @@ def test_model_prose_cannot_be_presented_as_a_source_fact(monkeypatch):
     result=assistant(files,'How does enumerate_items work?',prepared=(evidence,{}))
     assert 'list of tuples' not in result['answer']
     assert result['grounding']['uncertain'] is True and result['citations_in_answer']
+    assert 'Affected callers (static analysis):' in result['answer']
+    assert 'Relevant tests (static index):' in result['answer']
 
 
 def test_missing_support_abstains_without_fabricating_a_citation(monkeypatch):

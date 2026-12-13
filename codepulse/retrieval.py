@@ -192,14 +192,22 @@ def search(files, query, k=5, control=None):
             # transformer. The next semantic request loads it on demand again.
             release_models()
     # Boost immediate graph neighbors of the strongest evidence, without inventing relationships.
-    _, graph, _, _ = index(files)
+    symbols, graph, _, _ = index(files)
     leading = {documents[i]['symbol'] for i in np.argsort(-scores, kind='stable')[:3] if scores[i] > 0}
     neighbors = {callee for caller, callees in graph.items() for callee in callees if caller in leading}
     neighbors.update(caller for caller, callees in graph.items() if callees.intersection(leading))
     for i, document in enumerate(documents):
         if document['symbol'] in neighbors:
             scores[i] += .05
-    selected = np.argsort(-scores, kind='stable')[:k]
+    # A qualified function name is a stronger signal than lexical overlap.
+    # For example, Flask.dispatch_request must resolve to the implementation
+    # symbol before test_dispatch_request or other similarly named functions.
+    qualified = re.findall(r'(?<!\w)[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+', query)
+    exact_symbols = {symbol for token in qualified for symbol in symbols
+                     if symbol == token or symbol.endswith('.' + token)}
+    exact_documents = [i for i, document in enumerate(documents) if document['symbol'] in exact_symbols]
+    ranked = list(dict.fromkeys(exact_documents + list(np.argsort(-scores, kind='stable'))))
+    selected = ranked[:k]
     info['elapsed_seconds'] = round(time.monotonic()-started, 3)
     logger.info('retrieval_complete chunks=%s semantic_candidates=%s semantic=%s elapsed=%.3f',
                 len(documents), info.get('semantic_candidates', 0), info['semantic_available'], time.monotonic()-started)

@@ -39,3 +39,58 @@ def test_function_focused_statement_contract_rejects_whole_signature_replacement
     monkeypatch.setattr(inference,'generate',generated)
     with pytest.raises(RuntimeError,match='outside the requested function'):
         candidate({'core.py':source},'core.py','Fix indexed argument forwarding without changing its signature')
+
+
+def test_candidate_contract_rejects_none_strip_runtime_failure():
+    from codepulse.local_model import validate_candidate_contract
+    with pytest.raises(ValueError, match=r'strip\(\) on nullable value'):
+        validate_candidate_contract('def github_link(value=None):\n    return value\n',
+                                    'def github_link(value=None):\n    return value.strip()\n')
+
+
+def test_candidate_contract_allows_guarded_nullable_strip():
+    from codepulse.local_model import validate_candidate_contract
+    validate_candidate_contract('def github_link(value=None):\n    return value\n',
+                                'def github_link(value=None):\n    if value is not None:\n        return value.strip()\n    return None\n')
+
+
+def test_candidate_retries_validation_with_specific_feedback(monkeypatch):
+    import json
+    from codepulse import inference
+    from codepulse.local_model import candidate
+    calls = []
+    def generated(prompt, **kwargs):
+        calls.append(prompt)
+        new = '    return value.strip()' if len(calls) == 1 else '    return (value or "").strip()'
+        return {'text': json.dumps({'edits': [{'old': '    return value', 'new': new}], 'explanation': 'Minimal nullable normalization.'}), 'provider': 'groq'}
+    monkeypatch.setattr(inference, 'generate', generated)
+    result = candidate({'flask_app.py': 'def github_link(value=None):\n    return value\n'}, 'flask_app.py', 'Fix github_link safely')
+    assert len(calls) == 2
+    assert 'nullable value' in calls[1]
+    assert result['verified'] is False
+
+
+def test_candidate_rejects_after_two_validation_attempts(monkeypatch):
+    import json
+    from codepulse import inference
+    from codepulse.local_model import candidate
+    calls = []
+    def generated(*args, **kwargs):
+        calls.append(True)
+        return {'text': json.dumps({'edits': [{'old': '    return value', 'new': '    return value.strip()'}], 'explanation': 'Unsafe.'})}
+    monkeypatch.setattr(inference, 'generate', generated)
+    with pytest.raises(RuntimeError, match='runtime-safety validation'):
+        candidate({'flask_app.py': 'def github_link(value=None):\n    return value\n'}, 'flask_app.py', 'Fix github_link safely')
+    assert len(calls) == 2
+
+
+def test_candidate_preserves_sanitized_groq_error(monkeypatch):
+    from codepulse import inference
+    from codepulse.local_model import candidate
+
+    def failed(*args, **kwargs):
+        raise inference.ModelUnavailable('Groq request failed (HTTP 429, request_id=req-test).')
+
+    monkeypatch.setattr(inference, 'generate', failed)
+    with pytest.raises(RuntimeError, match=r'HTTP 429.*request_id=req-test'):
+        candidate({'core.py': 'def total(value):\n    return value\n'}, 'core.py', 'Fix total')

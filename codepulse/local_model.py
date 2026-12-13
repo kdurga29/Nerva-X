@@ -54,10 +54,47 @@ def validate_candidate_contract(original, corrected):
                     and n.value.func.id in wrappers}
         if not outer_returns(a).issubset(outer_returns(b)):
             raise ValueError('Candidate removes an existing return wrapper (such as enumerate), changing the return contract. Use failure feedback to repair arguments instead.')
+    for node in ast.walk(after):
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and
+                node.func.attr == 'strip' and isinstance(node.func.value, ast.Constant) and
+                node.func.value.value is None):
+            raise ValueError('Candidate calls strip() on None and would fail at runtime.')
+    def guarded_call(node, name, parents):
+        child = node
+        parent = parents.get(child)
+        while parent is not None:
+            if isinstance(parent, ast.If):
+                in_body = any(item is child or any(item is descendant for descendant in ast.walk(item)) for item in parent.body)
+                if in_body and isinstance(parent.test, ast.Name) and parent.test.id == name:
+                    return True
+                if in_body and isinstance(parent.test, ast.Compare) and len(parent.test.ops) == 1:
+                    left = parent.test.left
+                    right = parent.test.comparators[0]
+                    if (isinstance(left, ast.Name) and left.id == name and
+                            isinstance(right, ast.Constant) and right.value is None and
+                            isinstance(parent.test.ops[0], (ast.IsNot, ast.NotEq))):
+                        return True
+            if isinstance(parent, ast.IfExp) and parent.body is child:
+                if isinstance(parent.test, ast.Name) and parent.test.id == name:
+                    return True
+            child, parent = parent, parents.get(parent)
+        return False
+
+    for function in (n for n in ast.walk(after) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))):
+        parents = {child: parent for parent in ast.walk(function) for child in ast.iter_child_nodes(parent)}
+        nullable = {arg.arg for arg, default in zip(function.args.args[-len(function.args.defaults):], function.args.defaults)
+                    if isinstance(default, ast.Constant) and default.value is None} if function.args.defaults else set()
+        for node in ast.walk(function):
+            if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant) and node.value.value is None:
+                nullable.update(target.id for target in node.targets if isinstance(target, ast.Name))
+            if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and
+                    node.func.attr == 'strip' and isinstance(node.func.value, ast.Name) and
+                    node.func.value.id in nullable and not guarded_call(node, node.func.value.id, parents)):
+                raise ValueError(f'Candidate calls strip() on nullable value {node.func.value.id}.')
 
 
 def candidate(files, path, instruction, feedback=None, control=None):
-    from codepulse.inference import generate
+    from codepulse.inference import ModelUnavailable, generate, safe_ai_error
     if len(files[path].encode()) > 50000:
         raise ValueError('Candidate generation supports files up to 50 KB.')
     original=files[path]
@@ -107,22 +144,34 @@ def candidate(files, path, instruction, feedback=None, control=None):
             raise ValueError('The file has no unique source line for a bounded edit.')
         schema['$defs']['Edit']['properties']['old']['enum']=lines
         schema['properties']['edits']['maxItems']=1
-        generation = generate(prompt, schema=schema, max_tokens=900, max_completion_tokens=1536,
-                              reasoning_effort='low', include_reasoning=False, timeout=180,
-                              **({'control':control} if control else {}))
-        proposal = EditProposal.model_validate_json(generation['text'])
-        if any(edit.old not in lines for edit in proposal.edits):
-            raise ValueError('Model edit is outside the requested function or unique source-line allowlist.')
-        result = Candidate(corrected=apply_edits(files[path],proposal.edits),explanation=proposal.explanation)
-        if path.endswith('.py'):
-            ast.parse(result.corrected, filename=path)
-            validate_candidate_contract(original,result.corrected)
+        for attempt in range(2):
+            generation = generate(prompt, schema=schema, max_tokens=900, max_completion_tokens=1536,
+                                  reasoning_effort='low', include_reasoning=False, timeout=180,
+                                  **({'control':control} if control else {}))
+            try:
+                proposal = EditProposal.model_validate_json(generation['text'])
+                if any(edit.old not in lines for edit in proposal.edits):
+                    raise ValueError('Model edit is outside the requested function or unique source-line allowlist.')
+                result = Candidate(corrected=apply_edits(files[path],proposal.edits),explanation=proposal.explanation)
+                if path.endswith('.py'):
+                    ast.parse(result.corrected, filename=path)
+                    validate_candidate_contract(original,result.corrected)
+                break
+            except (KeyError, ValueError, SyntaxError) as error:
+                if attempt == 1:
+                    raise
+                prompt += ('\nThe previous candidate was rejected by local validation. Repair the same request with one minimal edit. '
+                           'Do not repeat this failure: ' + str(error)[:500])
     except (OSError, KeyError, ValueError, SyntaxError, RuntimeError) as error:
         metadata=locals().get('generation',{})
         if metadata.get('completion') == 'token budget reached':
             reason='AI response was truncated at its token limit.'
         elif isinstance(error, json.JSONDecodeError) or 'json' in str(error).lower():
             reason='AI response failed structured JSON validation.'
+        elif isinstance(error, ModelUnavailable) or str(error).startswith('Groq '):
+            reason=safe_ai_error(error)
+        elif 'nullable value' in str(error) or 'strip() on None' in str(error):
+            reason='AI patch failed runtime-safety validation.'
         elif 'outside the requested function' in str(error) or 'preserve' in str(error).lower():
             reason='AI patch failed source-contract validation.'
         else:
