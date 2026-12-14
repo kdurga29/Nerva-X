@@ -40,6 +40,21 @@ def test_missing_support_abstains_without_fabricating_a_citation(monkeypatch):
     assert 'cannot establish' in result['answer'] and not result['citations_in_answer']
 
 
+def test_static_context_ranks_transitive_callers_and_connected_tests(monkeypatch):
+    from codepulse.integrations import _static_context
+    files = {
+        'flask/app.py': 'class Flask:\n    def dispatch_request(self):\n        return 1\n    def full_dispatch_request(self):\n        return self.dispatch_request()\n',
+        'tests/test_app.py': 'from flask.app import Flask\ndef test_dispatch():\n    return Flask().full_dispatch_request()\n\ndef test_unrelated():\n    return 2\n',
+        'docs/tutorial.py': 'def test_dispatch_request():\n    return 3\n',
+    }
+    passages = [{'file': 'flask/app.py', 'line': 2, 'quote': '    def dispatch_request(self):',
+                 'symbol': 'flask.app.Flask.dispatch_request'}]
+    callers, tests, _, context = _static_context(files, passages)
+    assert callers[0] == 'flask.app.Flask.full_dispatch_request'
+    assert tests == ['tests.test_app.test_dispatch']
+    assert context['paths']['flask.app.Flask.full_dispatch_request'][-1] == 'flask.app.Flask.dispatch_request'
+
+
 def test_semantic_window_is_bounded_and_keeps_the_query_match():
     from codepulse.retrieval import semantic_window
     source='\n'.join('unrelated line '+str(i) for i in range(100))+'\nreturn prepare_request(session)\n'

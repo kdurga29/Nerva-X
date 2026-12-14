@@ -16,6 +16,29 @@ def test_relative_import_and_self():
     assert g['pkg.api.A.method']=={'pkg.core.f'}
     assert g['pkg.api.A.other']=={'pkg.api.A.method'}
 
+
+def test_class_method_self_call_resolves_in_flask_dispatch_chain():
+    # This is the relevant shape from pallets/flask's Flask class, including
+    # the context argument used by current Flask releases.
+    source = '''class Flask:
+    def dispatch_request(self, ctx):
+        return self.make_response(ctx)
+
+    def make_response(self, value):
+        return value
+
+    def full_dispatch_request(self, ctx):
+        try:
+            rv = self.preprocess_request(ctx)
+            if rv is None:
+                rv = self.dispatch_request(ctx)
+        except Exception as e:
+            rv = self.handle_user_exception(ctx, e)
+        return self.finalize_request(ctx, rv)
+'''
+    _, graph, _, _ = index({'src/flask/app.py': source})
+    assert 'flask.app.Flask.dispatch_request' in graph['flask.app.Flask.full_dispatch_request']
+
 def test_deleted_function():
     old={'a.py':'def f(): return 1\ndef g(): return f()'}; new={'a.py':'def g(): return f()'}
     r=analyze(new,before=old); assert r['changes']['a.f']['kind']=='deleted'; assert any(x['id']=='a.g' for x in r['affected'])

@@ -188,13 +188,35 @@ def _static_context(files, passages):
     from codepulse_core.engine import index
     symbols, graph, _, _ = index(files)
     targets = {item.get('symbol') for item in passages if item.get('symbol') in symbols}
-    callers = sorted(caller for caller, callees in graph.items() if callees.intersection(targets))
-    tests = sorted(name for name, info in symbols.items()
-                   if info.get('test') and (not targets or graph.get(name, set()).intersection(targets)))
+    reverse = {name: set() for name in symbols}
+    for caller, callees in graph.items():
+        for callee in callees:
+            if callee in reverse:
+                reverse[callee].add(caller)
+    distance = {target: 0 for target in targets}
+    paths = {target: [target] for target in targets}
+    queue = list(sorted(targets))
+    while queue:
+        callee = queue.pop(0)
+        for caller in sorted(reverse.get(callee, ())):
+            if caller not in distance:
+                distance[caller] = distance[callee] + 1
+                paths[caller] = [caller] + paths[callee]
+                queue.append(caller)
+    callers = sorted((name for name in distance if name not in targets),
+                     key=lambda name: (distance[name], name))
+    # An empty target set must abstain. Returning every test here made unrelated
+    # tutorial tests look relevant when retrieval did not select a symbol.
+    tests = sorted((name for name in distance if symbols.get(name, {}).get('test')),
+                   key=lambda name: (distance[name], name))
     def cite(name):
         info=symbols[name]
         return f'{name} ({info["file"]}:{info["line"]})'
-    return callers[:8], tests[:8], cite
+    return callers[:8], tests[:8], cite, {
+        'targets': sorted(targets),
+        'distances': {name: distance[name] for name in callers[:8] + tests[:8]},
+        'paths': {name: paths[name] for name in callers[:8] + tests[:8]},
+    }
 
 
 def assistant(files,query,timeout=30,observations=None,prepared=None,control=None):
@@ -238,15 +260,26 @@ def assistant(files,query,timeout=30,observations=None,prepared=None,control=Non
     answer=json.loads(generated['text'])
     selected=validate_quotations(files,passages,answer.get('selections'))
     cited=list(dict.fromkeys(f"{p['file']}:{p['line']}" for p in selected))
-    callers, tests, cite = _static_context(files, selected)
+    callers, tests, cite, static = _static_context(files, selected)
     text=('Source-grounded observations selected by the configured AI provider:\n\n'+'\n\n'.join(
         f"{p['file']}:{p['line']}\n{p['quote']}" for p in selected)) if selected else 'I cannot establish an answer from these source excerpts.'
     text += '\n\nAffected callers (static analysis): ' + (', '.join(cite(name) for name in callers) if callers else 'None identified in the indexed snapshot.')
     text += '\n\nRelevant tests (static index): ' + (', '.join(cite(name) for name in tests) if tests else 'None identified in the indexed snapshot.')
-    text += '\n\nRisks: callers may depend on the implementation contract; static analysis does not establish runtime behavior or test success.'
-    text+='\n\nUncertainty: these excerpts show source behavior only. They do not establish runtime results, a complete repository explanation or a verified root cause.'
+    if callers:
+        direct = [name for name in callers if static['distances'][name] == 1]
+        chains = '; '.join(' -> '.join(static['paths'][name]) for name in callers[:4])
+        risk = ('Risks: the indexed call graph shows direct callers '
+                + ', '.join(cite(name) for name in direct[:4])
+                + (f'. Resolved impact chains: {chains}.' if chains else '.')
+                + ' A change can affect these paths; this is static evidence, not runtime proof.')
+    else:
+        risk = ('Risks: no callers were resolved from the selected source snapshot. '
+                'Dynamic dispatch, incomplete imports or external entry points may still be affected.')
+    text += '\n\n' + risk
+    text+='\n\nUncertainty: citations are exact snapshot lines. The static graph reports only resolved calls; it does not establish runtime results, complete repository coverage or a verified root cause.'
     return {'evidence':evidence,'answer':text,'mode':f'{configured_provider()} model, source-validated excerpts',
             'retrieval':retrieval,'generation':{k:v for k,v in generated.items() if k!='text'},
             'citations_in_answer':cited,'citation_check':'exact snapshot text and line validated' if cited else 'abstained',
             'grounding':{'quotes':selected,'uncertain':True,'model_uncertain':answer.get('uncertain',True),
-                         'policy':'Extractive source observations; free-form model claims are not presented as facts.'}}
+                         'policy':'Extractive source observations; free-form model claims are not presented as facts.',
+                         'static_context':static}}
