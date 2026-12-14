@@ -53,6 +53,12 @@ function ProjectView({id,user}:{id:string;user:AuthUser}){
  const {theme,setTheme,motion,setMotion}=usePreferences();
  const refresh=useCallback(async()=>{const p=await api<Project>(`/projects/${id}`);setProject(p);return p;},[id]);
  useEffect(()=>{void refresh().catch(e=>setError(e.message));},[refresh]);
+ useEffect(()=>{
+  if(!project)return;
+  const selected=snapshot&&project.snapshots.some(item=>item.id===snapshot.id);
+  if(!selected&&project.snapshots[0])void selectSnapshot(project.snapshots[0].id).catch(e=>setError(e.message));
+  if(!project.snapshots.length&&snapshot)setSnapshot(null);
+ },[project,snapshot]);
  useEffect(()=>{let active=true;void getCapabilities().then(state=>{if(active)setCapabilities(state);});return()=>{active=false;};},[]);
  useEffect(()=>{
   if(!job||!['queued','running'].includes(job.state))return;

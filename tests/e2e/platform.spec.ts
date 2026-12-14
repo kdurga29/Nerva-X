@@ -73,6 +73,9 @@ test('account, ZIP snapshots, comparison, source, history, candidate approval an
   await page.getByLabel('Repository archive').setInputFiles({name:`${label}.zip`,mimeType:'application/zip',buffer:archive(source)});
   await page.getByRole('button',{name:'Import ZIP'}).click();await expect(page.getByRole('heading',{name:'Compare snapshots or investigate a function'})).toBeVisible();
  }
+ await page.reload();
+ await expect(page.getByRole('combobox',{name:'Working snapshot'})).toHaveValue('changed');
+ await expect(page.getByLabel('Function to investigate')).toHaveValue('shop.checkout');
  await page.getByLabel('Compare with a previous snapshot').selectOption({label:'baseline'});await page.getByRole('button',{name:'Analyze impact'}).click();
  await expect(page.getByRole('heading',{name:'Change Impact Analysis'})).toBeVisible();
  await page.getByRole('button',{name:'Dependency list',exact:true}).click();
