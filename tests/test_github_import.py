@@ -1,6 +1,7 @@
 import io
 import json
 import zipfile
+from urllib.error import HTTPError
 
 import pytest
 from fastapi.testclient import TestClient
@@ -69,6 +70,39 @@ def test_backend_token_is_sent_only_to_github_api(monkeypatch):
     integrations.fetch('https://codeload.github.com/pallets/flask/zip/main', 1000)
     assert requests[0].get_header('Authorization') == 'Bearer token-not-printed'
     assert requests[1].get_header('Authorization') is None
+
+
+def test_github_archive_follows_trusted_302_without_forwarding_token(monkeypatch):
+    requests = []
+    monkeypatch.setenv('CODEPULSE_GITHUB_TOKEN', 'token-not-printed')
+
+    class Response:
+        headers = {}
+        def __enter__(self): return self
+        def __exit__(self, *args): pass
+        def read(self, limit): return b'zip-bytes'
+
+    class Opener:
+        def open(self, request, timeout):
+            requests.append(request)
+            if len(requests) == 1:
+                raise HTTPError(request.full_url, 302, 'found', {'Location': 'https://codeload.github.com/pallets/flask/zip/main'}, None)
+            return Response()
+
+    monkeypatch.setattr(integrations.urllib.request, 'build_opener', lambda *_: Opener())
+    assert integrations.fetch('https://api.github.com/repos/pallets/flask/zipball/main', 1000) == b'zip-bytes'
+    assert requests[0].get_header('Authorization') == 'Bearer token-not-printed'
+    assert requests[1].get_header('Authorization') is None
+
+
+def test_github_archive_rejects_untrusted_redirect(monkeypatch):
+    class Opener:
+        def open(self, request, timeout):
+            raise HTTPError(request.full_url, 302, 'found', {'Location': 'https://evil.example/archive.zip'}, None)
+
+    monkeypatch.setattr(integrations.urllib.request, 'build_opener', lambda *_: Opener())
+    with pytest.raises(ValueError, match='redirect destination'):
+        integrations.fetch('https://api.github.com/repos/pallets/flask/zipball/main', 1000)
 
 
 def test_zip_import_still_accepts_small_source_archive():

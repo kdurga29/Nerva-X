@@ -11,6 +11,10 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 ARCHIVE_LIMIT = 12 * 1024 * 1024
 GITHUB_PREFLIGHT_LIMIT = 128 * 1024
+GITHUB_MAX_REDIRECTS = 3
+TRUSTED_GITHUB_DOWNLOAD_HOSTS = frozenset({
+    'api.github.com', 'codeload.github.com', 'github.com', 'objects.githubusercontent.com',
+})
 _github_cache = {}
 _github_cache_lock = threading.Lock()
 logger = logging.getLogger('codepulse.integrations')
@@ -38,6 +42,10 @@ def _github_stage(url):
         return 'archive'
     return 'metadata'
 
+def _trusted_github_download(url):
+    parsed = urllib.parse.urlsplit(url)
+    return parsed.scheme == 'https' and parsed.hostname in TRUSTED_GITHUB_DOWNLOAD_HOSTS
+
 def fetch(url,limit):
     stage = _github_stage(url)
     headers={'User-Agent':'CodePulse/1.0','Accept':'application/json' if _github_url(url) else 'application/zip'}
@@ -45,13 +53,36 @@ def fetch(url,limit):
         headers['Authorization']='Bearer '+_github_token()
     req=urllib.request.Request(url,headers=headers)
     def read(request):
-        with urllib.request.build_opener(NoRedirect()).open(request,timeout=20) as response:
-            length = response.headers.get('Content-Length')
-            if length and int(length) > limit:
-                raise ValueError(f'Remote repository response exceeds the {limit // (1024 * 1024)} MB limit.')
-            data=response.read(limit+1)
-        if len(data)>limit: raise ValueError('Remote response exceeds limit.')
-        return data
+        current = request
+        for redirect_count in range(GITHUB_MAX_REDIRECTS + 1):
+            try:
+                with urllib.request.build_opener(NoRedirect()).open(current,timeout=20) as response:
+                    length = response.headers.get('Content-Length')
+                    if length and int(length) > limit:
+                        raise ValueError(f'Remote repository response exceeds the {limit // (1024 * 1024)} MB limit.')
+                    data=response.read(limit+1)
+                if len(data)>limit: raise ValueError('Remote response exceeds limit.')
+                return data
+            except HTTPError as error:
+                if error.code not in {301, 302, 303, 307, 308}:
+                    raise
+                location = error.headers.get('Location')
+                target = urllib.parse.urljoin(current.full_url, location or '')
+                if redirect_count >= GITHUB_MAX_REDIRECTS or not location or not _trusted_github_download(target):
+                    logger.warning('github_redirect_rejected stage=%s status=%s exception=%s',
+                                   stage, error.code, type(error).__name__)
+                    raise ValueError('GitHub redirect destination was not an allowed HTTPS download host.') from None
+                source_host = urllib.parse.urlsplit(current.full_url).hostname
+                target_host = urllib.parse.urlsplit(target).hostname
+                next_headers = dict(current.header_items())
+                if source_host != target_host:
+                    next_headers.pop('Authorization', None)
+                    next_headers.pop('authorization', None)
+                logger.info('github_redirect_followed stage=%s status=%s hop=%s destination_host=%s authorization_forwarded=%s',
+                            stage, error.code, redirect_count + 1, target_host,
+                            'Authorization' in next_headers or 'authorization' in next_headers)
+                current = urllib.request.Request(target, headers=next_headers)
+        raise ValueError('GitHub redirect limit exceeded.') from None
     try:
         return read(req)
     except HTTPError as error:
