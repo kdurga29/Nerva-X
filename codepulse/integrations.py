@@ -44,6 +44,8 @@ def fetch(url,limit):
     except HTTPError as error:
         if error.code == 404:
             raise ValueError('GitHub repository was not found or is private.') from None
+        if error.code == 401:
+            raise ValueError('GitHub backend credential was rejected. Remove it for public imports or replace it with a valid token.') from None
         if error.code in {403, 429}:
             reset=error.headers.get('X-RateLimit-Reset','unknown')
             raise GitHubRateLimitError(f'GitHub rate limit or access policy rejected the request; retry after {reset}.') from None
@@ -165,7 +167,8 @@ def grounded_passages(files, evidence, query):
             if len(quote) > 360 or not quote.strip() or (item['file'], offset) in seen:
                 continue
             seen.add((item['file'], offset))
-            candidates.append((priority, {'file':item['file'], 'line':offset+1, 'quote':quote}))
+            candidates.append((priority, {'file':item['file'], 'line':offset+1, 'quote':quote,
+                                          'symbol':item.get('symbol')}))
     return [value for _, value in sorted(candidates, key=lambda pair:-pair[0])[:8]]
 
 

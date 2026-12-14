@@ -1,4 +1,5 @@
 import pytest
+from urllib.error import HTTPError
 from codepulse.integrations import github_archive,retrieve,assistant,valid_github_ref
 from fastapi.testclient import TestClient
 from codepulse.api import app
@@ -25,3 +26,13 @@ def test_explain(monkeypatch):
     monkeypatch.delenv('CODEPULSE_OLLAMA_MODEL',raising=False)
     r=TestClient(app).post('/api/explain',json={'files':{'shop.py':'def checkout(): return 1'},'query':'checkout'})
     assert r.status_code==200 and r.json()['mode']=='retrieval only'
+
+
+def test_github_rejected_backend_credential_is_actionable(monkeypatch):
+    class RejectedOpener:
+        def open(self, request, timeout):
+            raise HTTPError(request.full_url, 401, 'unauthorized', {}, None)
+    monkeypatch.setattr('codepulse.integrations.urllib.request.build_opener', lambda *_: RejectedOpener())
+    with pytest.raises(ValueError, match='backend credential was rejected'):
+        from codepulse.integrations import fetch
+        fetch('https://api.github.com/repos/pallets/flask', 1000)

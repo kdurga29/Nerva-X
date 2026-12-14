@@ -55,6 +55,23 @@ def test_static_context_ranks_transitive_callers_and_connected_tests(monkeypatch
     assert context['paths']['flask.app.Flask.full_dispatch_request'][-1] == 'flask.app.Flask.dispatch_request'
 
 
+def test_assistant_preserves_retrieved_symbol_for_graph_context(monkeypatch):
+    from codepulse import inference
+    monkeypatch.setenv('CODEPULSE_OLLAMA_MODEL', 'contract-stub')
+    monkeypatch.setattr(inference, 'generate', lambda *args, **kwargs: {
+        'text': '{"selections":[0],"uncertain":true}', 'provider': 'contract stub'})
+    files = {
+        'flask/app.py': 'class Flask:\n    def dispatch_request(self):\n        return 1\n    def full_dispatch_request(self):\n        return self.dispatch_request()\n',
+        'tests/test_app.py': 'from flask.app import Flask\ndef test_dispatch():\n    return Flask().full_dispatch_request()\n',
+    }
+    evidence = [{'file': 'flask/app.py', 'line': 1, 'end': 4,
+                 'symbol': 'flask.app.Flask.dispatch_request', 'text': files['flask/app.py']}]
+    result = assistant(files, 'Explain Flask.dispatch_request', prepared=(evidence, {}))
+    assert 'flask.app.Flask.full_dispatch_request' in result['answer']
+    assert 'tests.test_app.test_dispatch' in result['answer']
+    assert result['grounding']['static_context']['targets'] == ['flask.app.Flask.dispatch_request']
+
+
 def test_semantic_window_is_bounded_and_keeps_the_query_match():
     from codepulse.retrieval import semantic_window
     source='\n'.join('unrelated line '+str(i) for i in range(100))+'\nreturn prepare_request(session)\n'
