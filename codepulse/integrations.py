@@ -1,5 +1,5 @@
 """Optional integrations. No imported source is executed by this service."""
-import os, re, json, time, threading, urllib.request, urllib.parse
+import os, re, json, time, threading, logging, urllib.request, urllib.parse
 from urllib.error import HTTPError, URLError
 from collections import Counter
 from sklearn.feature_extraction.text import TfidfVectorizer
@@ -13,6 +13,7 @@ ARCHIVE_LIMIT = 12 * 1024 * 1024
 GITHUB_PREFLIGHT_LIMIT = 128 * 1024
 _github_cache = {}
 _github_cache_lock = threading.Lock()
+logger = logging.getLogger('codepulse.integrations')
 
 
 class GitHubRateLimitError(ValueError):
@@ -30,21 +31,46 @@ def _github_token():
 def _github_url(url):
     return 'https://api.github.com/' in url
 
+def _github_stage(url):
+    if '/branches' in url or '/commits' in url:
+        return 'refs'
+    if '/zipball/' in url or '/zip/' in url:
+        return 'archive'
+    return 'metadata'
+
 def fetch(url,limit):
+    stage = _github_stage(url)
     headers={'User-Agent':'CodePulse/1.0','Accept':'application/json' if _github_url(url) else 'application/zip'}
     if _github_url(url) and _github_token():
         headers['Authorization']='Bearer '+_github_token()
     req=urllib.request.Request(url,headers=headers)
-    try:
-        with urllib.request.build_opener(NoRedirect()).open(req,timeout=20) as r:
-            length = r.headers.get('Content-Length')
+    def read(request):
+        with urllib.request.build_opener(NoRedirect()).open(request,timeout=20) as response:
+            length = response.headers.get('Content-Length')
             if length and int(length) > limit:
                 raise ValueError(f'Remote repository response exceeds the {limit // (1024 * 1024)} MB limit.')
-            data=r.read(limit+1)
+            data=response.read(limit+1)
+        if len(data)>limit: raise ValueError('Remote response exceeds limit.')
+        return data
+    try:
+        return read(req)
     except HTTPError as error:
+        logger.warning('github_upstream_failure stage=%s status=%s exception=%s authenticated=%s',
+                       stage, error.code, type(error).__name__, bool(headers.get('Authorization')))
         if error.code == 404:
             raise ValueError('GitHub repository was not found or is private.') from None
         if error.code == 401:
+            if headers.get('Authorization'):
+                # A stale optional token must not break public repositories. Retry
+                # anonymously; private repositories still fail closed below.
+                anonymous = dict(headers)
+                anonymous.pop('Authorization', None)
+                try:
+                    logger.info('github_public_fallback stage=%s reason=credential_rejected', stage)
+                    return read(urllib.request.Request(url, headers=anonymous))
+                except HTTPError as fallback:
+                    logger.warning('github_upstream_failure stage=%s status=%s exception=%s authenticated=false',
+                                   stage, fallback.code, type(fallback).__name__)
             raise ValueError('GitHub backend credential was rejected. Remove it for public imports or replace it with a valid token.') from None
         if error.code in {403, 429}:
             reset=error.headers.get('X-RateLimit-Reset','unknown')
@@ -52,10 +78,10 @@ def fetch(url,limit):
         if error.code in {500, 502, 503, 504}:
             raise GitHubTemporaryError('GitHub is temporarily unavailable. Retry later or use a ZIP import.') from None
         raise ValueError('GitHub is unavailable for this request. Retry later.') from None
-    except (TimeoutError, URLError):
+    except (TimeoutError, URLError) as error:
+        logger.warning('github_upstream_failure stage=%s status=unavailable exception=%s authenticated=%s',
+                       stage, type(error).__name__, bool(headers.get('Authorization')))
         raise GitHubTemporaryError('GitHub did not respond within 20 seconds. Retry later or use a ZIP import.') from None
-    if len(data)>limit: raise ValueError('Remote response exceeds limit.')
-    return data
 
 def valid_github_ref(ref):
     """Validate Git ref syntax without rejecting valid punctuation or using a shell."""

@@ -56,7 +56,7 @@ function ProjectView({id,user}:{id:string;user:AuthUser}){
  useEffect(()=>{
   if(!job||!['queued','running'].includes(job.state))return;
   const controller=new AbortController();let timer:ReturnType<typeof setTimeout>;
-  const events=new EventSource(`/api/projects/${id}/jobs/${job.id}/events`);
+  const events=new EventSource(`/api/backend/projects/${id}/jobs/${job.id}/events`);
   const receive=(update:Job)=>{setJob(update);if(update.result)setAnalysis(update.result);if(['completed','failed','cancelled','timed_out'].includes(update.state)){events.close();void refresh();return true;}return false;};
   async function poll(){try{const update=await api<Job>(`/projects/${id}/jobs/${job!.id}`,undefined,undefined,{signal:controller.signal,timeoutMs:15000});if(!controller.signal.aborted&&!receive(update))timer=setTimeout(()=>void poll(),1500);}catch(e){if(!controller.signal.aborted)setError(`Could not refresh analysis. Reopen it from History to retry. ${(e as Error).message}`);}}
   events.onmessage=e=>{try{receive(JSON.parse(e.data) as Job);}catch{events.close();void poll();}};

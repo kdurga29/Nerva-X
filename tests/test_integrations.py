@@ -36,3 +36,23 @@ def test_github_rejected_backend_credential_is_actionable(monkeypatch):
     with pytest.raises(ValueError, match='backend credential was rejected'):
         from codepulse.integrations import fetch
         fetch('https://api.github.com/repos/pallets/flask', 1000)
+
+
+def test_github_public_import_falls_back_after_rejected_optional_token(monkeypatch):
+    requests = []
+    class Response:
+        headers = {}
+        def __enter__(self): return self
+        def __exit__(self, *args): pass
+        def read(self, limit): return b'public'
+    class Opener:
+        def open(self, request, timeout):
+            requests.append(request.headers.get('Authorization'))
+            if len(requests) == 1:
+                raise HTTPError(request.full_url, 401, 'unauthorized', {}, None)
+            return Response()
+    monkeypatch.setenv('CODEPULSE_GITHUB_TOKEN', 'rejected-token')
+    monkeypatch.setattr('codepulse.integrations.urllib.request.build_opener', lambda *_: Opener())
+    from codepulse.integrations import fetch
+    assert fetch('https://api.github.com/repos/pallets/flask', 1000) == b'public'
+    assert requests == ['Bearer rejected-token', None]

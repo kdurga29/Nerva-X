@@ -23,7 +23,7 @@ export function SourceAssistant({root,snapshot,modelConfigured,provider}:{root:s
   const id=task.id,controller=new AbortController(),started=Date.now();let timer:ReturnType<typeof setTimeout>,done=false;
   // Bound the SSE path as well as the polling fallback if a connection goes silent.
   const watchdog=setTimeout(()=>{if(done||controller.signal.aborted)return;done=true;stream.close();setError('Investigation exceeded its time limit. Cancellation requested; try a narrower question.');setTask(t=>t?{...t,state:'failed'}:t);void api(`${root}/investigations/${id}/cancel`,{},undefined,{timeoutMs:15000}).catch(()=>{});},(Number(timeout)+20)*1000);
-  const stream=new EventSource(`/api${root}/investigations/${id}/events`);
+  const stream=new EventSource(`/api/backend${root}/investigations/${id}/events`);
   stream.onmessage=event=>{try{const update=JSON.parse(event.data) as Task;setTask(update);if(!active(update)){done=true;stream.close();}}catch{stream.close();void poll();}};
   stream.onerror=()=>{stream.close();if(!done&&!controller.signal.aborted)void poll();};
   async function poll(){
