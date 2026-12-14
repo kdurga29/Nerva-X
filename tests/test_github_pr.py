@@ -57,3 +57,27 @@ def test_github_webhook_rejects_invalid_signature(client, monkeypatch):
         'x-hub-signature-256': 'sha256=invalid', 'x-github-delivery': 'delivery-b',
         'x-github-event': 'pull_request'})
     assert response.status_code == 401
+
+
+def test_pr_comment_logs_sanitized_github_failure_and_is_retryable(monkeypatch, caplog):
+    from codepulse.github_pr import _comment
+    from codepulse.integrations import GitHubApiError
+
+    calls = []
+    def fake_api(url, **kwargs):
+        calls.append((url, kwargs.get('stage')))
+        if kwargs.get('stage') == 'comment_list':
+            return []
+        raise GitHubApiError(403, 'Resource not accessible by integration', 'req-sanitized', 'comment_create')
+
+    monkeypatch.setattr('codepulse.github_pr.github_api_json', fake_api)
+    with caplog.at_level('WARNING', logger='codepulse.github_pr'):
+        assert _comment({'summary': {}}, 'acme/demo', 7, 'Change', 'analysis-1', 'installation-token') is None
+    assert calls == [
+        ('https://api.github.com/repos/acme/demo/issues/7/comments?per_page=100', 'comment_list'),
+        ('https://api.github.com/repos/acme/demo/issues/7/comments', 'comment_create'),
+    ]
+    message = caplog.records[-1].message
+    assert 'stage=comment_create' in message and 'status=403' in message and 'request_id=req-sanitized' in message
+    assert 'installation-token' not in message
+    assert 'Resource not accessible by integration' in message

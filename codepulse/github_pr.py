@@ -15,7 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from codepulse.integrations import github_api_json, github_app_token, github_archive
+from codepulse.integrations import GitHubApiError, github_api_json, github_app_token, github_archive
 from codepulse.storage import Project, PullRequestAnalysis, Snapshot, GithubWebhookDelivery, session
 from codepulse.validation import unpack
 from codepulse_core.engine import analyze
@@ -59,14 +59,19 @@ def _comment(result, repository, number, title, analysis_id, token):
     body = {'body': '\n'.join(lines)}
     comments_url = f'https://api.github.com/repos/{repository}/issues/{int(number)}/comments'
     try:
-        comments = github_api_json(comments_url + '?per_page=100', token=token, limit=2_000_000)
+        comments = github_api_json(comments_url + '?per_page=100', token=token, limit=2_000_000, stage='comment_list')
         for existing in comments if isinstance(comments, list) else []:
             if marker in str(existing.get('body', '')):
                 return existing.get('html_url')
-        created = github_api_json(comments_url, method='POST', token=token, payload=body, limit=200000)
+        created = github_api_json(comments_url, method='POST', token=token, payload=body, limit=200000, stage='comment_create')
         return created.get('html_url')
     except Exception as error:
-        logger.warning('github_pr_comment_failed repo=%s number=%s type=%s', repository, number, type(error).__name__)
+        if isinstance(error, GitHubApiError):
+            logger.warning('github_pr_comment_failed repo=%s number=%s stage=%s status=%s request_id=%s message=%s',
+                           repository, number, error.stage, error.status, error.request_id, error.message)
+        else:
+            logger.warning('github_pr_comment_failed repo=%s number=%s stage=comment status=unknown request_id=unknown type=%s',
+                           repository, number, type(error).__name__)
         return None
 
 

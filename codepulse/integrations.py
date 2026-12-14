@@ -28,6 +28,16 @@ class GitHubTemporaryError(TimeoutError):
     pass
 
 
+class GitHubApiError(RuntimeError):
+    """Sanitized GitHub API failure details for bounded diagnostics."""
+    def __init__(self, status, message, request_id=None, stage='api'):
+        self.status = status
+        self.message = message
+        self.request_id = request_id or 'unknown'
+        self.stage = stage
+        super().__init__(f'GitHub API request failed (HTTP {status}).')
+
+
 def _github_token():
     return os.getenv('CODEPULSE_GITHUB_TOKEN', os.getenv('GITHUB_TOKEN', '')).strip()
 
@@ -201,17 +211,27 @@ def github_app_token(installation_id):
         return None
 
 
-def github_api_json(url, method='GET', token=None, payload=None, limit=2_000_000):
+def github_api_json(url, method='GET', token=None, payload=None, limit=2_000_000, stage='api'):
     headers={'User-Agent':'CodePulse/1.0','Accept':'application/vnd.github+json'}
     if token:
         headers['Authorization']='Bearer '+token
     body=None if payload is None else json.dumps(payload).encode()
     if body is not None: headers['Content-Type']='application/json'
     request=urllib.request.Request(url, data=body, method=method, headers=headers)
-    with urllib.request.urlopen(request, timeout=20) as response:
-        raw=response.read(limit+1)
-        if len(raw)>limit: raise ValueError('GitHub API response exceeds its bounded limit.')
-        return json.loads(raw)
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            raw=response.read(limit+1)
+            if len(raw)>limit: raise ValueError('GitHub API response exceeds its bounded limit.')
+            return json.loads(raw)
+    except HTTPError as error:
+        request_id = error.headers.get('x-github-request-id', 'unknown') if error.headers else 'unknown'
+        try:
+            raw = error.read(8192).decode('utf-8', 'replace')
+            parsed = json.loads(raw) if raw else {}
+            message = parsed.get('message') if isinstance(parsed, dict) else None
+        except Exception:
+            message = None
+        raise GitHubApiError(error.code, str(message or 'GitHub rejected the request.')[:240], request_id, stage) from None
 
 
 def github_identity(url, ref=None):
