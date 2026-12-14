@@ -93,6 +93,8 @@ def test_github_archive_follows_trusted_302_without_forwarding_token(monkeypatch
     assert integrations.fetch('https://api.github.com/repos/pallets/flask/zipball/main', 1000) == b'zip-bytes'
     assert requests[0].get_header('Authorization') == 'Bearer token-not-printed'
     assert requests[1].get_header('Authorization') is None
+    assert requests[1].get_header('Accept') == 'application/zip'
+    assert requests[1].get_header('Host') is None
 
 
 def test_github_archive_rejects_untrusted_redirect(monkeypatch):

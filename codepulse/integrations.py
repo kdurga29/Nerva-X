@@ -78,6 +78,9 @@ def fetch(url,limit):
                 if source_host != target_host:
                     next_headers.pop('Authorization', None)
                     next_headers.pop('authorization', None)
+                    next_headers.pop('Host', None)
+                    next_headers.pop('host', None)
+                    next_headers['Accept'] = 'application/zip'
                 logger.info('github_redirect_followed stage=%s status=%s hop=%s destination_host=%s authorization_forwarded=%s',
                             stage, error.code, redirect_count + 1, target_host,
                             'Authorization' in next_headers or 'authorization' in next_headers)
@@ -86,8 +89,13 @@ def fetch(url,limit):
     try:
         return read(req)
     except HTTPError as error:
-        logger.warning('github_upstream_failure stage=%s status=%s exception=%s authenticated=%s',
-                       stage, error.code, type(error).__name__, bool(headers.get('Authorization')))
+        try:
+            body = re.sub(r'\s+', ' ', error.read(1024).decode('utf-8', 'replace'))[:240]
+        except Exception:
+            body = '<unavailable>'
+        logger.warning('github_upstream_failure stage=%s status=%s exception=%s destination_host=%s authenticated=%s body=%s',
+                       stage, error.code, type(error).__name__, urllib.parse.urlsplit(error.geturl()).hostname,
+                       bool(headers.get('Authorization')), body)
         if error.code == 404:
             raise ValueError('GitHub repository was not found or is private.') from None
         if error.code == 401:
@@ -100,8 +108,13 @@ def fetch(url,limit):
                     logger.info('github_public_fallback stage=%s reason=credential_rejected', stage)
                     return read(urllib.request.Request(url, headers=anonymous))
                 except HTTPError as fallback:
-                    logger.warning('github_upstream_failure stage=%s status=%s exception=%s authenticated=false',
-                                   stage, fallback.code, type(fallback).__name__)
+                    try:
+                        fallback_body = re.sub(r'\s+', ' ', fallback.read(1024).decode('utf-8', 'replace'))[:240]
+                    except Exception:
+                        fallback_body = '<unavailable>'
+                    logger.warning('github_upstream_failure stage=%s status=%s exception=%s destination_host=%s authenticated=false body=%s',
+                                   stage, fallback.code, type(fallback).__name__,
+                                   urllib.parse.urlsplit(fallback.geturl()).hostname, fallback_body)
             raise ValueError('GitHub backend credential was rejected. Remove it for public imports or replace it with a valid token.') from None
         if error.code in {403, 429}:
             reset=error.headers.get('X-RateLimit-Reset','unknown')
