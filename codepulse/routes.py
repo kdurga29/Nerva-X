@@ -11,13 +11,14 @@ import logging
 import base64
 import binascii
 import io
+import os
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 from sqlalchemy import select, delete, func
 from sqlalchemy.exc import IntegrityError
-from codepulse.storage import User, OAuthIdentity, Project, Snapshot, Job, Patch, WorkItem, session, lock_record, reserve_queue
+from codepulse.storage import User, OAuthIdentity, Project, Snapshot, Job, Patch, WorkItem, PullRequestAnalysis, session, lock_record, reserve_queue
 from codepulse.security import current_user, rate_limit
 from codepulse.validation import validate, unpack
 from codepulse.parsing import index
@@ -39,6 +40,22 @@ def capabilities(user=Depends(current_user)):
 def usage(user=Depends(current_user)):
     from codepulse.usage import usage_snapshot
     return usage_snapshot(user.id)
+
+
+@router.post('/github/webhook')
+async def github_webhook(request: Request):
+    from codepulse.github_pr import receive, verify_signature
+    body = await request.body()
+    secret = os.getenv('CODEPULSE_GITHUB_WEBHOOK_SECRET', '')
+    if not verify_signature(body, request.headers.get('x-hub-signature-256'), secret):
+        raise HTTPException(401, 'GitHub webhook signature is invalid.')
+    delivery = request.headers.get('x-github-delivery')
+    if not delivery:
+        raise HTTPException(400, 'GitHub webhook delivery ID is required.')
+    try:
+        return receive(delivery, request.headers.get('x-github-event', ''), json.loads(body))
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from None
 
 
 @router.get('/auth/me')
@@ -153,9 +170,14 @@ def project_detail(project_id: str, user=Depends(current_user)):
         snapshots = db.scalars(select(Snapshot).where(Snapshot.project_id == project_id).order_by(Snapshot.created.desc()))
         history = db.scalars(select(Job).where(Job.project_id == project_id).order_by(Job.created.desc()).limit(100))
         patches = db.scalars(select(Patch).where(Patch.project_id == project_id))
+        prs = db.scalars(select(PullRequestAnalysis).where(PullRequestAnalysis.project_id == project_id).order_by(PullRequestAnalysis.created.desc()).limit(50))
         return {'id': project.id, 'name': project.name,
                 'snapshots': [{'id': s.id, 'label': s.label, 'created': s.created} for s in snapshots],
-                'history': [job_view(j) for j in history], 'patches': [patch_view(p) for p in patches]}
+                'history': [job_view(j) for j in history], 'patches': [patch_view(p) for p in patches],
+                'pull_requests': [{'id': p.id, 'repository': p.repository_full_name, 'number': p.number,
+                                   'title': p.title, 'head_sha': p.head_sha, 'state': p.state,
+                                   'summary': json.loads(p.summary) if p.summary else None,
+                                   'comment_url': p.comment_url, 'error': p.error, 'created': p.created} for p in prs]}
 
 
 @router.delete('/projects/{project_id}')

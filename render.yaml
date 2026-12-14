@@ -79,6 +79,8 @@ services:
         sync: false
       - key: AUTH_GITHUB_SECRET
         sync: false
+      - key: NEXT_PUBLIC_GITHUB_APP_INSTALL_URL
+        sync: false
 
   - type: keyvalue
     name: codepulse-redis

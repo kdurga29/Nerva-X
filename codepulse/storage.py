@@ -21,6 +21,8 @@ RUNTIME_TABLE_PRIVILEGES = {
     'ai_usage': ('SELECT', 'INSERT', 'UPDATE'),
     'credit_ledger': ('SELECT', 'INSERT', 'UPDATE'),
     'ai_spending_limits': ('SELECT', 'INSERT', 'UPDATE'),
+    'github_webhook_deliveries': ('SELECT', 'INSERT', 'UPDATE'),
+    'pull_request_analyses': ('SELECT', 'INSERT', 'UPDATE'),
 }
 
 
@@ -188,6 +190,34 @@ class AiSpendingLimit(Base):
     reserved_cost = Column(Float, nullable=False, default=0)
 
 
+class GithubWebhookDelivery(Base):
+    __tablename__ = 'github_webhook_deliveries'
+    delivery_id = Column(String(160), primary_key=True)
+    event = Column(String(40), nullable=False)
+    status = Column(String(20), nullable=False, default='received')
+    created = Column(Float, nullable=False, default=time.time)
+
+
+class PullRequestAnalysis(Base):
+    __tablename__ = 'pull_request_analyses'
+    __table_args__ = (UniqueConstraint('repository_full_name', 'number', 'head_sha', name='uq_pr_analysis_revision'),)
+    id = Column(String(32), primary_key=True, default=identifier)
+    project_id = Column(String(32), ForeignKey('projects.id', ondelete='CASCADE'), nullable=False, index=True)
+    repository_full_name = Column(String(200), nullable=False)
+    number = Column(Integer, nullable=False)
+    title = Column(String(300), nullable=False, default='')
+    action = Column(String(24), nullable=False)
+    base_sha = Column(String(64), nullable=False)
+    head_sha = Column(String(64), nullable=False)
+    state = Column(String(20), nullable=False, default='queued')
+    summary = Column(Text)
+    result = Column(Text)
+    comment_url = Column(String(500))
+    error = Column(Text)
+    created = Column(Float, nullable=False, default=time.time)
+    updated = Column(Float, nullable=False, default=time.time)
+
+
 @lru_cache(maxsize=4)
 def database(url=None):
     url = url or database_url()
@@ -213,7 +243,8 @@ def migrate():
         SchemaVersion.__table__.create(connection, checkfirst=True)
         versions = set(connection.execute(select(SchemaVersion.version)).scalars())
         if 1 not in versions:
-            excluded = {'recovery_codes', 'credit_accounts', 'ai_usage', 'credit_ledger', 'ai_spending_limits'}
+            excluded = {'recovery_codes', 'credit_accounts', 'ai_usage', 'credit_ledger', 'ai_spending_limits',
+                        'github_webhook_deliveries', 'pull_request_analyses'}
             Base.metadata.create_all(connection, tables=[t for t in Base.metadata.sorted_tables if t.name not in excluded])
             connection.execute(SchemaVersion.__table__.insert().values(version=1))
         if 2 not in versions:
@@ -242,6 +273,10 @@ def migrate():
             for table in (CreditAccount, AiUsage, CreditLedger, AiSpendingLimit):
                 table.__table__.create(connection, checkfirst=True)
             connection.execute(SchemaVersion.__table__.insert().values(version=6))
+        if 7 not in versions:
+            GithubWebhookDelivery.__table__.create(connection, checkfirst=True)
+            PullRequestAnalysis.__table__.create(connection, checkfirst=True)
+            connection.execute(SchemaVersion.__table__.insert().values(version=7))
         if engine.dialect.name == 'postgresql':
             _ensure_runtime_privileges(connection)
 

@@ -34,4 +34,5 @@ export type Job = {id:string;state:string;progress:number;message:string;result:
 export type TestObservation = {name:string;class:string;state:string;duration_seconds:number;traceback?:string};
 export type PatchVerification = {verified:boolean;reason?:string;runs?:{baseline:{tests:TestObservation[]};changed:{tests:TestObservation[]};corrected:{tests:TestObservation[]}}};
 export type Patch = {id:string;snapshot_id:string;path:string;original:string;corrected:string;explanation:string;diff:string;state:string;verified:boolean;verification:PatchVerification|null};
-export type Project = {id:string;name:string;snapshots:Snapshot[];history:Job[];patches:Patch[]};
+export type PullRequestAnalysis = {id:string;repository:string;number:number;title:string;head_sha:string;state:string;summary:{changed?:number;affected?:number;recommended?:number}|null;comment_url:string|null;error:string|null;created:number};
+export type Project = {id:string;name:string;snapshots:Snapshot[];history:Job[];patches:Patch[];pull_requests?:PullRequestAnalysis[]};

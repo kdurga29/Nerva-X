@@ -46,11 +46,11 @@ def _trusted_github_download(url):
     parsed = urllib.parse.urlsplit(url)
     return parsed.scheme == 'https' and parsed.hostname in TRUSTED_GITHUB_DOWNLOAD_HOSTS
 
-def fetch(url,limit):
+def fetch(url,limit,token=None):
     stage = _github_stage(url)
     headers={'User-Agent':'CodePulse/1.0','Accept':'application/json' if _github_url(url) else 'application/zip'}
-    if _github_url(url) and _github_token():
-        headers['Authorization']='Bearer '+_github_token()
+    if _github_url(url) and (token or _github_token()):
+        headers['Authorization']='Bearer '+(token or _github_token())
     req=urllib.request.Request(url,headers=headers)
     def read(request):
         current = request
@@ -139,7 +139,7 @@ def valid_github_ref(ref):
     return all(component and not component.startswith('.') and not component.endswith('.lock')
                for component in ref.split('/'))
 
-def github_archive(url,ref=None):
+def github_archive(url,ref=None,token=None):
     p=urllib.parse.urlsplit(url)
     if p.scheme!='https' or p.netloc!='github.com' or p.query or p.fragment: raise ValueError('Use a public https://github.com/owner/repository URL.')
     parts=p.path.strip('/').removesuffix('.git').split('/')
@@ -147,9 +147,9 @@ def github_archive(url,ref=None):
     owner,repo=parts
     # An explicit ref can be downloaded directly from the public archive host.
     # This avoids spending API quota for the common public-import path.
-    if ref and valid_github_ref(ref) and not _github_token():
+    if ref and valid_github_ref(ref) and not (token or _github_token()):
         return fetch(f'https://codeload.github.com/{owner}/{repo}/zip/{urllib.parse.quote(ref,safe="")}',ARCHIVE_LIMIT)
-    metadata = github_metadata(owner, repo)
+    metadata = github_metadata(owner, repo, token=token)
     if metadata.get('size', 0) > GITHUB_PREFLIGHT_LIMIT:
         size_mb = round(metadata['size'] / 1024, 1)
         raise ValueError(f'GitHub reports this repository is about {size_mb} MB and it exceeds Render’s 12 MB archive budget. Use a filtered ZIP under 12 MB.')
@@ -158,24 +158,60 @@ def github_archive(url,ref=None):
         if not ref:
             raise ValueError('GitHub did not provide a default branch. Supply a branch or commit explicitly.')
     if not valid_github_ref(ref): raise ValueError('Invalid branch or commit.')
-    archive_host = 'https://api.github.com/repos/' if _github_token() else 'https://codeload.github.com/'
+    archive_host = 'https://api.github.com/repos/' if (token or _github_token()) else 'https://codeload.github.com/'
     archive_url = (f'{archive_host}{owner}/{repo}/zipball/{urllib.parse.quote(ref,safe="")} '
-                   if _github_token() else
+                   if (token or _github_token()) else
                    f'{archive_host}{owner}/{repo}/zip/{urllib.parse.quote(ref,safe="")}').strip()
-    return fetch(archive_url, ARCHIVE_LIMIT)
+    return fetch(archive_url, ARCHIVE_LIMIT) if token is None else fetch(archive_url, ARCHIVE_LIMIT, token=token)
 
 
-def github_metadata(owner, repo):
-    key=f'{owner}/{repo}'
+def github_metadata(owner, repo, token=None):
+    key=f'{owner}/{repo}:private' if token else f'{owner}/{repo}'
     now=time.monotonic()
     with _github_cache_lock:
         cached=_github_cache.get(key)
         if cached and now-cached[0] < 300:
             return dict(cached[1])
-    metadata=json.loads(fetch(f'https://api.github.com/repos/{owner}/{repo}',1000000))
+    metadata_raw = (fetch(f'https://api.github.com/repos/{owner}/{repo}', 1000000) if token is None else
+                    fetch(f'https://api.github.com/repos/{owner}/{repo}', 1000000, token=token))
+    metadata=json.loads(metadata_raw)
     with _github_cache_lock:
         _github_cache[key]=(now,dict(metadata))
     return metadata
+
+
+def github_app_token(installation_id):
+    """Mint a short-lived installation token; secrets remain backend-only."""
+    app_id = os.getenv('CODEPULSE_GITHUB_APP_ID', '').strip()
+    private_key = os.getenv('CODEPULSE_GITHUB_APP_PRIVATE_KEY', '').replace('\\n', '\n')
+    if not app_id or not private_key or not installation_id:
+        return None
+    import jwt
+    now = int(time.time())
+    assertion = jwt.encode({'iat': now - 30, 'exp': now + 540, 'iss': app_id}, private_key, algorithm='RS256')
+    request = urllib.request.Request(
+        f'https://api.github.com/app/installations/{urllib.parse.quote(str(installation_id), safe="")}/access_tokens',
+        data=b'{}', method='POST', headers={'User-Agent':'CodePulse/1.0', 'Accept':'application/vnd.github+json',
+                                             'Authorization':'Bearer '+assertion, 'Content-Type':'application/json'})
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            return json.loads(response.read(200000)).get('token')
+    except Exception as error:
+        logger.warning('github_app_token_failed type=%s', type(error).__name__)
+        return None
+
+
+def github_api_json(url, method='GET', token=None, payload=None, limit=2_000_000):
+    headers={'User-Agent':'CodePulse/1.0','Accept':'application/vnd.github+json'}
+    if token:
+        headers['Authorization']='Bearer '+token
+    body=None if payload is None else json.dumps(payload).encode()
+    if body is not None: headers['Content-Type']='application/json'
+    request=urllib.request.Request(url, data=body, method=method, headers=headers)
+    with urllib.request.urlopen(request, timeout=20) as response:
+        raw=response.read(limit+1)
+        if len(raw)>limit: raise ValueError('GitHub API response exceeds its bounded limit.')
+        return json.loads(raw)
 
 
 def github_identity(url, ref=None):

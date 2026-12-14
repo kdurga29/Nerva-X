@@ -172,7 +172,7 @@ def ready():
         with session() as db:
             db.execute(text('SELECT 1'))
             versions=set(db.execute(text('SELECT version FROM schema_version')).scalars())
-            if not {1,2,3,4,5}<=versions:
+            if not {1,2,3,4,5,6,7}<=versions:
                 logger.warning('readiness_failed dependency=database reason=migrations_missing')
                 raise HTTPException(503,'Database readiness failed: migrations are required.')
     except HTTPException:
