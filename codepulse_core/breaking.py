@@ -90,19 +90,21 @@ class _Inventory(ast.NodeVisitor):
 
 
 def _inventory(files):
-    declarations, imports, references, warnings = {}, [], [], []
+    declarations, imports, references, warnings, failed = {}, [], [], [], set()
     for path, source in sorted(files.items()):
         try:
             tree = ast.parse(source, filename=path)
         except (SyntaxError, ValueError) as error:
-            warnings.append(f'Breaking-change scan skipped {path}: {type(error).__name__}')
+            failed.add(path)
+            line = getattr(error, 'lineno', '?')
+            warnings.append(f'Breaking-change scan could not parse {path} at line {line}: {type(error).__name__}; removals are unconfirmed.')
             continue
         item = _Inventory(path)
         item.visit(tree)
         declarations.update(item.declarations)
         imports.extend(item.imports)
         references.extend(item.references)
-    return declarations, imports, references, warnings
+    return declarations, imports, references, warnings, failed
 
 
 def _finding(kind, severity, confidence, status, symbol, file, line, reason, **extra):
@@ -124,8 +126,14 @@ def detect(before, after):
     """Return confirmed source contract changes and clearly marked risks."""
     if before is None:
         return [], {'critical': 0, 'high': 0, 'medium': 0, 'low': 0, 'confirmed': 0, 'potential': 0}, []
-    old, old_imports, _, old_warnings = _inventory(before)
-    new, new_imports, new_references, new_warnings = _inventory(after)
+    old, old_imports, _, old_warnings, old_failed = _inventory(before)
+    new, new_imports, new_references, new_warnings, new_failed = _inventory(after)
+    unparseable = old_failed | new_failed
+    if unparseable:
+        old = {key: value for key, value in old.items() if value['file'] not in unparseable}
+        new = {key: value for key, value in new.items() if value['file'] not in unparseable}
+        new_imports = [item for item in new_imports if item['file'] not in unparseable]
+        new_references = [item for item in new_references if item['file'] not in unparseable]
     findings, renamed = [], set()
     added = [value for key, value in new.items() if key not in old]
     for identifier, previous in sorted(old.items()):

@@ -20,6 +20,26 @@ def test_signature_required_parameter_and_return_contract_changes():
     assert returned['status'] == 'potential' and returned['before'] == 'int'
 
 
+def test_invalid_head_does_not_confirm_all_previous_functions_removed():
+    before = {'face_biometric.py': '''def register_face():
+    return 1
+
+def authenticate_face():
+    return 2
+'''}
+    after = {'face_biometric.py': '''def register_face(username)::
+    return 1
+
+def authenticate_face():
+    return 2
+'''}
+    result = analyze(after, before=before)
+    removed = [item for item in result['breaking_changes'] if item['kind'] == 'removed_symbol']
+    assert not removed
+    assert any('could not parse face_biometric.py' in warning and 'unconfirmed' in warning
+               for warning in result['warnings'])
+
+
 def test_unchanged_body_rename_is_confirmed():
     result = analyze({'api.py': 'def renamed(value):\n    return value\n'}, before={
         'api.py': 'def original(value):\n    return value\n'})
