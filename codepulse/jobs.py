@@ -22,7 +22,9 @@ def explain(result):
                          'tests': len(result['tests']), 'recommended': sum(t['distance'] is not None for t in result['tests']),
                          'breaking': len(result.get('breaking_changes', [])),
                          'critical_breaking': breaking.get('critical', 0),
-                         'confirmed_breaking': breaking.get('confirmed', 0)}
+                         'confirmed_breaking': breaking.get('confirmed', 0),
+                         'suggested_tests': len(result.get('suggested_test_scenarios', [])),
+                         'untested_affected': len(result.get('untested_affected', []))}
     return result
 
 

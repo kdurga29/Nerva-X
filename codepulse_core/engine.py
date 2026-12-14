@@ -175,6 +175,42 @@ def analyze(files, changed=None, before=None, ranker=None):
         if d is not None: affected.append(item)
         if info['test']: tests.append(item)
     tests.sort(key=lambda x:(-x['score'],x['id'])); affected.sort(key=lambda x:(x['distance'],-x['score'],x['id']))
+    for item in tests:
+        item['recommendation_type'] = 'existing'
+        item['execution_status'] = 'not_executed'
+        item['confidence'] = 'high' if item['distance'] is not None and item['distance'] <= 1 else 'medium' if item['distance'] is not None else 'low'
+        item['risk'] = 'high' if item['distance'] == 0 else 'medium' if item['distance'] is not None else 'unknown'
+        item['mapped_functions'] = list(item.get('path', []))
+        item['source_evidence'] = [{'file': item['file'], 'line': item['line'], 'symbol': item['id'],
+                                    'path': list(item.get('path', []))}]
+    covered = {target for item in tests for target in item.get('mapped_functions', [])}
+    untested_affected = [{**item, 'recommendation_type': 'untested', 'execution_status': 'not_executed',
+                          'confidence': 'high' if item['distance'] == 0 else 'medium',
+                          'risk': 'high' if item['distance'] == 0 else 'medium',
+                          'reason': 'Affected function has no existing test with a resolved static path.'}
+                         for item in affected if not item['test'] and item['id'] not in covered]
+    suggested = []
+    for finding_index, finding in enumerate(breaking_changes):
+        kind = finding.get('kind', 'contract_change')
+        symbol = finding.get('symbol', 'unknown')
+        if kind == 'signature_change':
+            scenario = f'Call {symbol} with the previous argument shape and with each required parameter change.'
+        elif kind == 'return_type_change':
+            scenario = f'Exercise {symbol} and assert the documented return contract for existing callers.'
+        elif kind in {'removed_symbol', 'renamed_symbol'}:
+            scenario = f'Exercise existing callers of {symbol} and verify import and invocation compatibility.'
+        elif kind == 'broken_import':
+            scenario = f'Import the affected module and execute its public entry point.'
+        else:
+            scenario = f'Exercise {symbol} and verify the changed API contract.'
+        suggested.append({'id': f"scenario:{kind}:{symbol}:{finding.get('line', finding_index)}",
+                          'recommendation_type': 'suggested', 'execution_status': 'not_executed',
+                          'severity': finding.get('severity', 'Low'), 'priority': finding.get('severity', 'Low'),
+                          'confidence': finding.get('confidence', 'low'), 'status': finding.get('status', 'potential'),
+                          'target': symbol, 'scenario': scenario, 'reason': scenario,
+                          'file': finding.get('file', ''), 'line': finding.get('line', 0),
+                          'source_evidence': finding.get('evidence', []),
+                          'dependency_impact': finding.get('dependency_impact', [])})
     dependency_graph = nx.DiGraph(graph)
     cycles = [sorted(c) for c in nx.strongly_connected_components(dependency_graph)
               if len(c) > 1 or (len(c) == 1 and dependency_graph.has_edge(next(iter(c)), next(iter(c))))]
@@ -196,6 +232,8 @@ def analyze(files, changed=None, before=None, ranker=None):
             if name == symbol or symbol in paths.get(name, []):
                 impacted.append({'id': name, 'distance': item_distance, 'path': paths.get(name, [name])})
         finding['dependency_impact'] = impacted[:100]
+    for suggestion, finding in zip(suggested, breaking_changes):
+        suggestion['dependency_impact'] = finding.get('dependency_impact', [])
     context = {'callers':callers, 'direct_callees':direct_callees,
                'message': ('No function changes were identified. Module-level changes may still affect behavior.' if not changes else
                            'No connected callers were resolved for this selection. This is not proof of independence: dynamic dispatch, fixtures and external entry points can be missed. Impact follows callers; outgoing calls are not automatically affected callers.' if not callers else
@@ -207,6 +245,10 @@ def analyze(files, changed=None, before=None, ranker=None):
             'unresolved_details':resolution['unresolved_details'][:200],
             'unresolved_details_truncated':len(resolution['unresolved_details'])>200,
             'changes':changes,'breaking_changes':breaking_changes,'breaking_summary':breaking_summary,
+            'test_mapping':[{'test': item['id'], 'mapped_functions': item['mapped_functions'],
+                             'confidence': item['confidence'], 'execution_status': item['execution_status']}
+                            for item in tests],
+            'suggested_test_scenarios':suggested,'untested_affected':untested_affected,
             'file_changes':file_changes,'cycles':sorted(cycles),'affected':affected,'tests':tests,
             'symbols':len(symbols),'edges':sum(map(len,graph.values())),'unresolved_calls':unresolved,
             'warnings':warnings,'model':'learned ranking' if ranker is not None else 'static distance baseline',

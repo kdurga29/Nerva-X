@@ -306,6 +306,9 @@ footer .brand { color: var(--ink); }
 .breaking-critical { border-left-color: #b42318; }.breaking-high { border-left-color: #d97706; }.breaking-medium { border-left-color: #8b7a1c; }.breaking-low { border-left-color: #64748b; }
 .breaking-kind, .breaking-status { color: var(--muted); font-size: .76rem; }
 .breaking-item code { display: block; margin-top: 9px; }.breaking-item p { margin: 6px 0; }.breaking-item small { color: var(--muted); }
+.suggested-tests, .untested-functions { margin-top: 24px; }
+.suggested-test { display: grid; gap: 5px; padding: 12px 14px; border-bottom: 1px solid var(--border); }
+.suggested-test strong { font-size: .88rem; }.suggested-test small, .suggested-test span { color: var(--muted); font-size: .76rem; }
 .badge { display: inline-flex; width: fit-content; align-items: center; padding: 5px 9px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-alt); color: var(--muted); font-size: .71rem; font-weight: 680; line-height: 1.3; }
 .error-text { color: #b42318 !important; font-size: .86rem; }
 .error-text:empty { display: none; }

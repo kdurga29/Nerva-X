@@ -61,7 +61,11 @@ def _comment(result, repository, number, title, analysis_id, token):
     else:
         lines.append('- No deterministic breaking changes were confirmed.')
     for item in result.get('tests', [])[:8]:
-        lines.append(f"- Test `{item.get('id', 'unknown')}` — {item.get('reason', 'Review the recommended test.')}")
+        lines.append(f"- Existing test `{item.get('id', 'unknown')}` — {item.get('reason', 'Review the recommended test.')} ({item.get('confidence', 'low')} confidence; not executed)")
+    for item in result.get('suggested_test_scenarios', [])[:8]:
+        lines.append(f"- Suggested scenario — {item.get('scenario', item.get('reason', 'Review the scenario.'))} ({item.get('status', 'potential')}; not executed)")
+    for item in result.get('untested_affected', [])[:8]:
+        lines.append(f"- Untested affected function `{item.get('id', 'unknown')}` — {item.get('reason', 'No mapped existing test.')}")
     lines.extend(['', '> This is static analysis of changed source. Nerva X did not execute repository code.',
                   '> Review exact source and test evidence before merging.', ''])
     body = {'body': '\n'.join(lines)}
