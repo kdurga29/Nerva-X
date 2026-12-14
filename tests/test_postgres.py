@@ -66,4 +66,4 @@ def test_postgresql_migration_is_idempotent(postgres_client):
     storage.migrate()
     storage.migrate()
     with storage.session() as db:
-        assert sorted(v.version for v in db.scalars(select(storage.SchemaVersion))) == [1,2,3,4]
+        assert sorted(v.version for v in db.scalars(select(storage.SchemaVersion))) == [1,2,3,4,5]

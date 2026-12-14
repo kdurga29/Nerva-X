@@ -91,5 +91,5 @@ def test_ordered_upgrade_preserves_existing_accounts(client):
     storage.migrate();storage.migrate()
     assert client.get('/api/auth/me').json()['email']=='audit@example.test'
     with storage.session() as db:
-        assert sorted(db.scalars(select(storage.SchemaVersion.version)))==[1,2,3,4]
+        assert sorted(db.scalars(select(storage.SchemaVersion.version)))==[1,2,3,4,5]
         assert db.scalar(select(func.count()).select_from(storage.RecoveryCode))==0

@@ -14,6 +14,7 @@ def test_privileged_or_unknown_runtime_database_role_is_rejected_before_dispatch
     monkeypatch.setenv('CODEPULSE_REDIS_URL','redis://127.0.0.1:6379/15')
     monkeypatch.setenv('CODEPULSE_JOB_BACKEND','redis')
     monkeypatch.setenv('CODEPULSE_ALLOWED_ORIGINS','https://codepulse.example')
+    monkeypatch.setenv('AUTH_BACKEND_SECRET','s' * 32)
     for privileges in ((True,False,False,False),(False,True,False,False),(False,False,True,False),
                        (False,False,False,True),(False,False,False,None)):
         @contextmanager
@@ -35,6 +36,7 @@ def test_production_rejects_invalid_origin_before_database_access(monkeypatch,or
     monkeypatch.setenv('CODEPULSE_DATABASE_URL','postgresql+psycopg://unused@127.0.0.1/unused')
     monkeypatch.setenv('CODEPULSE_REDIS_URL','redis://127.0.0.1:6379/15')
     monkeypatch.setenv('CODEPULSE_ALLOWED_ORIGINS',origin)
+    monkeypatch.setenv('AUTH_BACKEND_SECRET','s' * 32)
     def database_must_not_be_reached():
         pytest.fail('Invalid production origin reached database startup.')
     monkeypatch.setattr(api,'session',database_must_not_be_reached)
