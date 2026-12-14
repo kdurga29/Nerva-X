@@ -23,7 +23,7 @@ class InvestigationPlan(BaseModel):
     steps: list[InvestigationStep] = Field(min_length=1, max_length=4)
 
 
-def agent_steps(files, symbol, question, trace, deadline, evidence=None, control=None):
+def agent_steps(files, symbol, question, trace, deadline, evidence=None, control=None, user_id=None):
     from codepulse.inference import generate
     from codepulse_core.engine import index
     symbols, graph, _, _ = index(files)
@@ -43,7 +43,7 @@ def agent_steps(files, symbol, question, trace, deadline, evidence=None, control
     schema['$defs']['InvestigationStep']['properties']['symbol']['enum'] = allowed + [None]
     kwargs = {'control':control} if control else {}
     generation = generate(prompt, schema=schema, max_tokens=256,
-                          timeout=max(1, min(90, int(deadline-time.monotonic())-45)), **kwargs)
+                          timeout=max(1, min(90, int(deadline-time.monotonic())-45)), user_id=user_id, **kwargs)
     plan = InvestigationPlan.model_validate_json(generation['text'])
     # Validate the entire plan before executing any model-selected action.
     if any(step.symbol is not None and step.symbol not in allowed for step in plan.steps):
@@ -67,7 +67,7 @@ def agent_steps(files, symbol, question, trace, deadline, evidence=None, control
     return generation
 
 
-def investigate(files, symbol, question, agentic=False, control=None):
+def investigate(files, symbol, question, agentic=False, control=None, user_id=None):
     started = time.monotonic()
     trace = []
     logger.info('investigation_start files=%s scope=%s agentic=%s', len(files), symbol or 'repository', agentic)
@@ -102,7 +102,7 @@ def investigate(files, symbol, question, agentic=False, control=None):
             if control:
                 control.update('agent', 45, 'Asking the local model to select read-only investigation steps')
             planning_generation = agent_steps(files, symbol, question, trace, control.deadline if control else started + 180,
-                                             evidence=evidence, control=control)
+                                             evidence=evidence, control=control, user_id=user_id)
             agent_status = 'completed'
         except (RuntimeError, ValueError, TimeoutError) as error:
             agent_status = 'unavailable or invalid plan; no unsupported actions executed'
@@ -115,8 +115,10 @@ def investigate(files, symbol, question, agentic=False, control=None):
             raise RuntimeError('Investigation budget exhausted before explanation.')
         if control:
             control.update('answer', 75, 'Generating an answer from retrieved source and observed dependencies')
-        answer = assistant(files, question, remaining, observations=trace, prepared=(evidence, retrieval),
-                           **({'control':control} if control else {}))
+        assistant_kwargs = {'control': control} if control else {}
+        if user_id is not None:
+            assistant_kwargs['user_id'] = user_id
+        answer = assistant(files, question, remaining, observations=trace, prepared=(evidence, retrieval), **assistant_kwargs)
     except (RuntimeError, OSError, ValueError) as error:
         answer = {'answer': 'AI provider unavailable. Retrieved source and static recommendations remain available.',
                   'mode': 'model unavailable', 'error':str(error)[:400]}

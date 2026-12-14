@@ -44,7 +44,7 @@ class InvestigationTask:
                     'result':self.result, 'error':self.error, 'events':list(self.events)}
 
 
-def start(owner, project, files, symbol, question, agentic, seconds=180):
+def start(owner, project, files, symbol, question, agentic, seconds=180, user_id=None):
     with lock:
         for key, task in list(tasks.items()):
             if task.state in TERMINAL and time.time()-task.created > 1800:
@@ -59,7 +59,7 @@ def start(owner, project, files, symbol, question, agentic, seconds=180):
             del tasks[completed]
         task = InvestigationTask(owner, project, seconds)
         tasks[task.id] = task
-    pool.submit(execute, task, files, symbol, question, agentic)
+    pool.submit(execute, task, files, symbol, question, agentic, user_id)
     return task
 
 
@@ -79,13 +79,17 @@ def start_durable(owner, project, snapshot, symbol, question, agentic, seconds):
     return DurableInvestigation(key, owner, project)
 
 
-def execute(task, files, symbol, question, agentic):
+def execute(task, files, symbol, question, agentic, user_id=None):
     try:
         from codepulse.workflow import investigate
         with lock:
             task.control.check()
             task.state = 'running'
-        result = investigate(files, symbol, question, agentic=agentic, control=task.control)
+        kwargs = {'agentic': agentic, 'control': task.control}
+        import inspect
+        if user_id is not None and 'user_id' in inspect.signature(investigate).parameters:
+            kwargs['user_id'] = user_id
+        result = investigate(files, symbol, question, **kwargs)
         with lock:
             task.control.check()
             if task.state not in TERMINAL:

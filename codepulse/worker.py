@@ -192,7 +192,7 @@ def run_item(key, lease):
     try:
         if kind == 'investigation':
             from codepulse.workflow import investigate
-            result = investigate(files, payload.get('symbol'), payload['question'], payload.get('agentic', False), control)
+            result = investigate(files, payload.get('symbol'), payload['question'], payload.get('agentic', False), control, user_id=item.owner)
         elif kind == 'analysis':
             from codepulse.jobs import explain
             from codepulse_core.engine import analyze
@@ -213,10 +213,10 @@ def run_item(key, lease):
                 before_files=json.loads(baseline.files)
             progress('repair',10,'Establishing the real regression with unchanged tests')
             result=bounded_repair(before_files,files,payload['path'],payload['tests'],payload['instruction'],
-                                  approved=True,max_attempts=payload['max_attempts'],control=control)
+                                  approved=True,max_attempts=payload['max_attempts'],control=control,user_id=item.owner)
         elif kind == 'candidate':
             from codepulse.local_model import candidate
-            result=candidate(files,payload['path'],payload['instruction'],control=control)
+            result=candidate(files,payload['path'],payload['instruction'],control=control,user_id=item.owner)
         else:
             raise ValueError('Unknown background operation')
         control.check()

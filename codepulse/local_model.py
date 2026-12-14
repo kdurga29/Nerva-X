@@ -109,7 +109,7 @@ def validate_candidate_contract(original, corrected):
                 raise ValueError(f'Candidate calls strip() on nullable value {node.func.value.id}.')
 
 
-def candidate(files, path, instruction, feedback=None, control=None):
+def candidate(files, path, instruction, feedback=None, control=None, user_id=None):
     from codepulse.inference import ModelUnavailable, generate, safe_ai_error
     if len(files[path].encode()) > 50000:
         raise ValueError('Candidate generation supports files up to 50 KB.')
@@ -163,6 +163,7 @@ def candidate(files, path, instruction, feedback=None, control=None):
         for attempt in range(2):
             generation = generate(prompt, schema=schema, max_tokens=900, max_completion_tokens=1536,
                                   reasoning_effort='low', include_reasoning=False, timeout=180,
+                                  user_id=user_id,
                                   **({'control':control} if control else {}))
             try:
                 proposal = EditProposal.model_validate_json(generation['text'])

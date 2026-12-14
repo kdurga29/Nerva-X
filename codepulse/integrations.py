@@ -292,7 +292,7 @@ def _static_context(files, passages):
     }
 
 
-def assistant(files,query,timeout=30,observations=None,prepared=None,control=None):
+def assistant(files,query,timeout=30,observations=None,prepared=None,control=None,user_id=None):
     from codepulse.retrieval import search
     evidence, retrieval = prepared if prepared is not None else search(files,query)
     if not evidence: return {'evidence':[],'answer':'No matching source evidence found.','mode':'retrieval only'}
@@ -329,7 +329,7 @@ def assistant(files,query,timeout=30,observations=None,prepared=None,control=Non
                 p=selected[0]
                 control.update('answer',85,f"Source excerpt: {p['file']}:{p['line']}\n{p['quote']}")
                 streamed.add(i)
-    generated = generate(prompt,schema=schema,max_tokens=256,timeout=timeout,on_chunk=partial,**kwargs)
+    generated = generate(prompt,schema=schema,max_tokens=256,timeout=timeout,on_chunk=partial,user_id=user_id,**kwargs)
     answer=json.loads(generated['text'])
     selected=validate_quotations(files,passages,answer.get('selections'))
     cited=list(dict.fromkeys(f"{p['file']}:{p['line']}" for p in selected))

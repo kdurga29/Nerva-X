@@ -17,6 +17,10 @@ RUNTIME_TABLE_PRIVILEGES = {
     'recovery_codes': ('SELECT', 'INSERT', 'DELETE'),
     'oauth_identities': ('SELECT', 'INSERT', 'DELETE'),
     'schema_version': ('SELECT',),
+    'credit_accounts': ('SELECT', 'INSERT', 'UPDATE'),
+    'ai_usage': ('SELECT', 'INSERT', 'UPDATE'),
+    'credit_ledger': ('SELECT', 'INSERT', 'UPDATE'),
+    'ai_spending_limits': ('SELECT', 'INSERT', 'UPDATE'),
 }
 
 
@@ -136,6 +140,54 @@ class WorkItem(Base):
     timeout = Column(Integer, nullable=False, default=180)
 
 
+class CreditAccount(Base):
+    __tablename__ = 'credit_accounts'
+    user_id = Column(String(32), ForeignKey('users.id', ondelete='CASCADE'), primary_key=True)
+    plan = Column(String(16), nullable=False, default='free')
+    credits_remaining = Column(Integer, nullable=False, default=0)
+    daily_used = Column(Integer, nullable=False, default=0)
+    monthly_used = Column(Integer, nullable=False, default=0)
+    daily_period = Column(String(10), nullable=False)
+    monthly_period = Column(String(7), nullable=False)
+
+
+class AiUsage(Base):
+    __tablename__ = 'ai_usage'
+    __table_args__ = (UniqueConstraint('user_id', 'operation_id', 'attempt', name='uq_ai_usage_attempt'),)
+    id = Column(String(32), primary_key=True, default=identifier)
+    user_id = Column(String(32), ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    operation_id = Column(String(64), nullable=False)
+    attempt = Column(Integer, nullable=False)
+    provider = Column(String(24), nullable=False)
+    model = Column(String(160), nullable=False)
+    input_tokens = Column(Integer, nullable=False, default=0)
+    output_tokens = Column(Integer, nullable=False, default=0)
+    estimated_cost = Column(Float, nullable=False, default=0)
+    credits = Column(Integer, nullable=False, default=0)
+    status = Column(String(20), nullable=False, default='pending')
+    error = Column(Text)
+    created = Column(Float, nullable=False, default=time.time)
+
+
+class CreditLedger(Base):
+    __tablename__ = 'credit_ledger'
+    __table_args__ = (UniqueConstraint('user_id', 'operation_id', 'attempt', name='uq_credit_ledger_attempt'),)
+    id = Column(String(32), primary_key=True, default=identifier)
+    user_id = Column(String(32), ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    operation_id = Column(String(64), nullable=False)
+    attempt = Column(Integer, nullable=False)
+    credits = Column(Integer, nullable=False)
+    status = Column(String(20), nullable=False, default='reserved')
+    created = Column(Float, nullable=False, default=time.time)
+
+
+class AiSpendingLimit(Base):
+    __tablename__ = 'ai_spending_limits'
+    key = Column(String(16), primary_key=True)
+    period = Column(String(7), nullable=False)
+    reserved_cost = Column(Float, nullable=False, default=0)
+
+
 @lru_cache(maxsize=4)
 def database(url=None):
     url = url or database_url()
@@ -161,7 +213,8 @@ def migrate():
         SchemaVersion.__table__.create(connection, checkfirst=True)
         versions = set(connection.execute(select(SchemaVersion.version)).scalars())
         if 1 not in versions:
-            Base.metadata.create_all(connection, tables=[t for t in Base.metadata.sorted_tables if t.name != 'recovery_codes'])
+            excluded = {'recovery_codes', 'credit_accounts', 'ai_usage', 'credit_ledger', 'ai_spending_limits'}
+            Base.metadata.create_all(connection, tables=[t for t in Base.metadata.sorted_tables if t.name not in excluded])
             connection.execute(SchemaVersion.__table__.insert().values(version=1))
         if 2 not in versions:
             RecoveryCode.__table__.create(connection, checkfirst=True)
@@ -185,6 +238,10 @@ def migrate():
                 if name not in existing:
                     connection.execute(text(f'ALTER TABLE snapshots ADD COLUMN {name} {definition}'))
             connection.execute(SchemaVersion.__table__.insert().values(version=5))
+        if 6 not in versions:
+            for table in (CreditAccount, AiUsage, CreditLedger, AiSpendingLimit):
+                table.__table__.create(connection, checkfirst=True)
+            connection.execute(SchemaVersion.__table__.insert().values(version=6))
         if engine.dialect.name == 'postgresql':
             _ensure_runtime_privileges(connection)
 

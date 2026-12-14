@@ -9,7 +9,7 @@ from codepulse.local_model import candidate
 from codepulse.verification import verify_candidate
 
 
-def bounded_repair(before, changed, path, tests, instruction, *, approved=False, max_attempts=2, timeout=60, assets=None, control=None):
+def bounded_repair(before, changed, path, tests, instruction, *, approved=False, max_attempts=2, timeout=60, assets=None, control=None, user_id=None):
     if not approved:
         raise ValueError('Explicit approval for bounded isolated candidate verification is required.')
     if not 1<=max_attempts<=2:
@@ -29,7 +29,7 @@ def bounded_repair(before, changed, path, tests, instruction, *, approved=False,
             control.update('repair',30+attempt*30,f'Experimental suggestion {attempt+1} of {max_attempts}; verification is required')
         record={'attempt':attempt+1,'verified':False}
         try:
-            proposed=candidate(changed,path,instruction,feedback=feedback,control=control)
+            proposed=candidate(changed,path,instruction,feedback=feedback,control=control,user_id=user_id)
             record.update(proposed)
             result=verify_candidate(before,changed,path,proposed['corrected'],tests,approved=True,timeout=timeout,assets=assets)
             record['verification']=result

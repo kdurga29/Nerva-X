@@ -143,3 +143,13 @@ npm.cmd run app:full-ai
 Results are accepted only when the attestation matches the local daemon, runner policy, image digest, and seven-day validity window. GitHub Actions is not used as a CodePulse execution service; any future CI integration must run in a repository owned and controlled by the user.
 
 The mapper conservatively adds pytest fixture and route/test-client edges. Reflection, monkeypatching, dynamic imports, unknown clients, external services, and unsupported dependencies remain unresolved and are reported as limitations rather than executed or inferred.
+
+## AI usage and credits
+
+Migration 6 adds `credit_accounts`, `ai_usage`, `credit_ledger`, and `ai_spending_limits` additively; it preserves existing users, projects, snapshots, and history. Run the normal migration command with the migration-role URL before deploying:
+
+```powershell
+$env:CODEPULSE_MIGRATION_DATABASE_URL='postgresql://...'; & .venv\Scripts\python.exe scripts\render_migrate.py
+```
+
+The runtime role needs CRUD only on the credit tables (and no DDL); the migration role owns schema changes. Configure quota policy with `CODEPULSE_DEFAULT_PLAN`, `CODEPULSE_PLAN_FREE_CREDITS`, `CODEPULSE_PLAN_PRO_CREDITS`, `CODEPULSE_PLAN_PREMIUM_CREDITS`, matching `*_DAILY_CREDITS` variables, `CODEPULSE_CREDIT_TOKEN_QUANTUM`, and `CODEPULSE_GLOBAL_AI_SPEND_USD`. Optional cost-rate variables are `CODEPULSE_GROQ_INPUT_USD_PER_MILLION`, `CODEPULSE_GROQ_OUTPUT_USD_PER_MILLION`, and corresponding `CODEPULSE_OLLAMA_*` values. Defaults track quota safely without activating payments or paid APIs. Every authenticated request and bounded retry is recorded; failed and HTTP 429 requests release their reservation without consuming credits. The authenticated `/api/usage` endpoint powers the workspace usage dashboard.

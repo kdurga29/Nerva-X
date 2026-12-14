@@ -6,6 +6,7 @@ import http.client
 import socket
 import threading
 import logging
+import uuid
 
 logger = logging.getLogger('codepulse.inference')
 
@@ -18,6 +19,8 @@ def safe_ai_error(error):
     """Return actionable categories without leaking source or stack details."""
     text = str(error).strip()
     lower = text.lower()
+    if 'credit limit' in lower or 'spending limit' in lower:
+        return text[:400]
     if text.startswith('Groq '):
         return text[:400]
     if 'truncated at its token limit' in lower or 'token budget reached' in lower:
@@ -62,28 +65,45 @@ def _groq_key():
 
 
 def generate(prompt, *, schema=None, max_tokens=500, timeout=30, control=None, on_chunk=None,
-             max_completion_tokens=None, reasoning_effort=None, include_reasoning=None):
+             max_completion_tokens=None, reasoning_effort=None, include_reasoning=None,
+             user_id=None, operation_id=None):
     if len(prompt.encode()) > 100000 or not 1 <= max_tokens <= 4096 or not 1 <= timeout <= 180:
         raise ValueError('Local inference request exceeds its execution budget.')
     provider = configured_provider()
-    if provider == 'groq':
-        try:
-            return _generate_groq(prompt, schema=schema, max_tokens=max_tokens, timeout=timeout,
-                                  control=control, on_chunk=on_chunk,
-                                  max_completion_tokens=max_completion_tokens,
-                                  reasoning_effort=reasoning_effort, include_reasoning=include_reasoning)
-        except ModelUnavailable as error:
-            # Groq can reject a first structured response during constrained
-            # decoding. Retry once with an explicit JSON-only instruction.
-            if schema is not None and ('json' in str(error).lower() or 'truncated' in str(error).lower()):
-                return _generate_groq(prompt + '\nReturn only the requested JSON object; do not include prose or markdown.',
-                                      schema=schema, max_tokens=max_tokens, timeout=timeout,
-                                      control=control, on_chunk=on_chunk,
-                                      max_completion_tokens=min(4096, (max_completion_tokens or max_tokens) * 2),
-                                      reasoning_effort=reasoning_effort, include_reasoning=include_reasoning)
-            raise
-    if not os.getenv('CODEPULSE_OLLAMA_MODEL'):
+    if not provider:
         raise ModelUnavailable('No AI provider is configured.')
+    operation_id = operation_id or uuid.uuid4().hex
+    if provider == 'groq':
+        attempt = 0
+        request_prompt = prompt
+        request_budget = max_completion_tokens or max_tokens
+        while True:
+            from codepulse.usage import reserve_attempt, settle_attempt
+            reservation = reserve_attempt(user_id, provider, os.getenv('CODEPULSE_GROQ_MODEL', GROQ_DEFAULT_MODEL),
+                                          request_prompt, request_budget, operation_id, attempt)
+            try:
+                result = _generate_groq(request_prompt, schema=schema, max_tokens=max_tokens, timeout=timeout,
+                                        control=control, on_chunk=on_chunk,
+                                        max_completion_tokens=request_budget,
+                                        reasoning_effort=reasoning_effort, include_reasoning=include_reasoning)
+            except ModelUnavailable as error:
+                settle_attempt(reservation, error=error)
+                # A structured response may need one bounded recovery attempt;
+                # rate limits and other provider failures are never retried here.
+                if (schema is not None and attempt == 0 and
+                        ('json' in str(error).lower() or 'truncated' in str(error).lower())):
+                    attempt = 1
+                    request_prompt += '\nReturn only the requested JSON object; do not include prose or markdown.'
+                    request_budget = min(4096, request_budget * 2)
+                    continue
+                raise
+            except Exception as error:
+                settle_attempt(reservation, error=error)
+                raise
+            settle_attempt(reservation, result=result)
+            return result
+    if not os.getenv('CODEPULSE_OLLAMA_MODEL'):
+        raise ModelUnavailable('No local coding model is configured.')
     from codepulse.model_lifecycle import (MODEL_LOCK, ModelMemoryUnavailable,
                                           ollama_model_loaded, require_model_headroom)
     with MODEL_LOCK:
@@ -107,8 +127,17 @@ def generate(prompt, *, schema=None, max_tokens=500, timeout=30, control=None, o
             if profile == 'light-ai' and not loaded:
                 from codepulse.local_runtime import ensure_ollama_service
                 ensure_ollama_service()
-            return _generate_locked(prompt, schema=schema, max_tokens=max_tokens,
-                                    timeout=timeout, control=control, on_chunk=on_chunk)
+            from codepulse.usage import reserve_attempt, settle_attempt
+            reservation = reserve_attempt(user_id, 'ollama', os.getenv('CODEPULSE_OLLAMA_MODEL'),
+                                         prompt, max_tokens, operation_id, 0)
+            try:
+                result = _generate_locked(prompt, schema=schema, max_tokens=max_tokens,
+                                          timeout=timeout, control=control, on_chunk=on_chunk)
+            except Exception as error:
+                settle_attempt(reservation, error=error)
+                raise
+            settle_attempt(reservation, result=result)
+            return result
         finally:
             if profile == 'light-ai':
                 from codepulse.local_runtime import schedule_ollama_idle_stop

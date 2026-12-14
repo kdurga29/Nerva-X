@@ -35,6 +35,12 @@ def capabilities(user=Depends(current_user)):
     return status()
 
 
+@router.get('/usage')
+def usage(user=Depends(current_user)):
+    from codepulse.usage import usage_snapshot
+    return usage_snapshot(user.id)
+
+
 @router.get('/auth/me')
 def me(user=Depends(current_user)):
     with session() as db:
@@ -426,7 +432,7 @@ def investigate(project_id: str, data: InvestigationInput, user=Depends(current_
         snapshot = snapshot_for(db, project_id, data.snapshot_id)
         files = json.loads(snapshot.files)
     try:
-        return run(files, data.symbol, data.question, agentic=data.agentic)
+        return run(files, data.symbol, data.question, agentic=data.agentic, user_id=user.id)
     except ValueError as error:
         raise HTTPException(400, str(error))
     except Exception as error:
@@ -457,7 +463,7 @@ def start_investigation(project_id: str, data: InvestigationInput, user=Depends(
             snapshot_for(db, project_id, data.snapshot_id)
             with investigations.project_guard():
                 return investigations.start(user.id, project_id, files, data.symbol or None, data.question,
-                                            data.agentic, data.timeout_seconds).view()
+                                            data.agentic, data.timeout_seconds, user_id=user.id).view()
     except RuntimeError as error:
         raise HTTPException(409, str(error))
 
@@ -547,7 +553,7 @@ def generate_patch(project_id: str, data: GeneratePatchInput, user=Depends(curre
                 raise RuntimeError('Candidate request timed out.')
             result=state['result']
         else:
-            result = candidate(files, data.path, data.instruction)
+            result = candidate(files, data.path, data.instruction, user_id=user.id)
         created = propose_patch(project_id, PatchInput(snapshot_id=data.snapshot_id, path=data.path,
                              corrected=result['corrected'], explanation=result['explanation']), user)
         with session() as db:
