@@ -1,4 +1,4 @@
-# CodePulse implementation checklist
+# Nerva X implementation checklist
 
 ## Registration failure investigation — 2026-12-06
 
@@ -148,7 +148,7 @@ The site runs at http://127.0.0.1:3000 with PostgreSQL. **Complete optional runt
 
 ## Current release gates — 2026-12-03
 
-**Release blocked.** On 2026-12-03 the Ubuntu guest remained stopped, Redis/Ollama were unavailable, and Docker CLI/service were absent. PostgreSQL accepted connections on host port 5432, but the configured CodePulse port 55432 did not respond; the process on API port 8000 returned 404 for readiness. The host had 599 MiB free physical memory and a 0 MiB available-memory counter, so WSL startup and another full suite run were deferred to avoid a host crash. The latest measured optional suite remains **110 passed, 6 failed, 2 errors, 0 skipped**; exact failures and current checks are recorded in the [delivery report](docs/implementation-report.md), [service evidence](docs/benchmarks/release-services.json), and [suite aggregate](docs/benchmarks/release-complete-suite.json).
+**Release blocked.** On 2026-12-03 the Ubuntu guest remained stopped, Redis/Ollama were unavailable, and Docker CLI/service were absent. PostgreSQL accepted connections on host port 5432, but the configured Nerva X port 55432 did not respond; the process on API port 8000 returned 404 for readiness. The host had 599 MiB free physical memory and a 0 MiB available-memory counter, so WSL startup and another full suite run were deferred to avoid a host crash. The latest measured optional suite remains **110 passed, 6 failed, 2 errors, 0 skipped**; exact failures and current checks are recorded in the [delivery report](docs/implementation-report.md), [service evidence](docs/benchmarks/release-services.json), and [suite aggregate](docs/benchmarks/release-complete-suite.json).
 
 - [x] Validate exact source quotes/lines, reject fabricated citations, abstain on empty support and state uncertainty. Contracts pass; real post-change AI acceptance remains below.
 - [x] Diagnose recorded tqdm enumeration loss; reject removed return wrappers and signature/default changes; label suggestions experimental and require unchanged-test verification.

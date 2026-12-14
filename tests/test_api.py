@@ -9,7 +9,7 @@ def archive(files):
         for k,v in files.items():z.writestr(k,v)
     return b.getvalue()
 def test_home():
-    assert 'CodePulse' in c.get('/').text
+    assert 'Nerva X' in c.get('/').text
     assert c.get('/docs').status_code==404
     assert c.get('/app.js').status_code==200
 def test_demo():

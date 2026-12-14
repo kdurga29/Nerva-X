@@ -1,4 +1,4 @@
-# Contributing to CodePulse
+# Contributing to Nerva X
 
 Use Python 3.12 or 3.13 and Node 24. Install dependencies as described in the README. Run `python -m pytest -q`, `npm run typecheck`, `npm run build` and `npm run test:e2e` before proposing changes. The Python commands refer to your configured virtual environment.
 

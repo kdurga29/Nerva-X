@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import {ArrowUpRight,GitCompareArrows,Network,ScanSearch,FlaskConical,GitPullRequest,ShieldCheck} from 'lucide-react';
-export default function Features(){return <div className="container section features-page"><div className="page-intro"><p className="product-category">Inside CodePulse</p><h1>Understand the change.<br/><em>Inspect the evidence.</em></h1><p className="lead">One workspace connects source analysis, dependency exploration and regression review. Every result keeps its limitations in view.</p></div>
+export default function Features(){return <div className="container section features-page"><div className="page-intro"><p className="product-category">Inside Nerva X</p><h1>Understand the change.<br/><em>Inspect the evidence.</em></h1><p className="lead">One workspace connects source analysis, dependency exploration and regression review. Every result keeps its limitations in view.</p></div>
  <div className="feature-index">{[
   {Icon:GitCompareArrows,title:'Snapshot comparison',body:'Compare public GitHub branches, commits or uploaded ZIP snapshots. See added, modified and removed functions alongside module-level changes.',example:['Baseline snapshot','Changed snapshot','Detected changes']},
   {Icon:Network,title:'Dependency exploration',body:'Explore resolved repository calls in an interactive WebGL graph or an accessible list. Search functions, follow paths and open source references.',example:['Changed function','Affected callers','Connected tests']},

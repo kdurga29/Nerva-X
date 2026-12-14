@@ -1,6 +1,6 @@
-# CodePulse
+# Nerva X
 
-CodePulse analyzes how source changes propagate through functions, dependencies, and tests. It supports repository snapshots, impact analysis, evidence-backed source retrieval, candidate patches, and isolated verification when an attested runner is provisioned.
+Nerva X analyzes how source changes propagate through functions, dependencies, and tests. It supports repository snapshots, impact analysis, evidence-backed source retrieval, candidate patches, and isolated verification when an attested runner is provisioned.
 
 ## Architecture
 
@@ -92,7 +92,7 @@ $env:CODEPULSE_NODE_MAX_OLD_SPACE_SIZE='4096'; npm.cmd run build
 npm.cmd run test:e2e
 ```
 
-The current measured results and release decision are in [FINAL_REPORT.md](FINAL_REPORT.md). Authenticated workspace tests require an operator-created Auth.js storage state and are skipped when it is absent. To use an already-running CodePulse API/frontend without starting another Next dev server, run `$env:CODEPULSE_E2E_EXISTING='1'; npm.cmd run test:e2e`.
+The current measured results and release decision are in [FINAL_REPORT.md](FINAL_REPORT.md). Authenticated workspace tests require an operator-created Auth.js storage state and are skipped when it is absent. To use an already-running Nerva X API/frontend without starting another Next dev server, run `$env:CODEPULSE_E2E_EXISTING='1'; npm.cmd run test:e2e`.
 
 Latest continuation validation (2026-12-10): Python **136 passed, 17 skipped**; TypeScript/build passed; existing-server Playwright **4 passed, 4 skipped**; npm and Python audits found no known vulnerabilities. WSL mirrored networking now provides Windows `127.0.0.1` access to loopback-only Redis with the WSL/Windows firewalls enabled. PostgreSQL migrations 1–4 and the actual restricted-role workspace API flow pass. Redis/PostgreSQL worker and restart recovery passed **8/8** after capping spawned worker BLAS pools; the longest isolated Redis restart test took 164.863s. Ollama models and Docker security capabilities are present, but fresh inference/container execution was held back because physical RAM remains below 1 GiB. Real Kinde provider sign-in and authenticated Playwright still require dashboard configuration and a legitimate browser session; see [FINAL_REPORT.md](FINAL_REPORT.md).
 
@@ -140,7 +140,7 @@ python scripts/validate_sandbox.py codepulse-runner@sha256:<digest>
 npm.cmd run app:full-ai
 ```
 
-Results are accepted only when the attestation matches the local daemon, runner policy, image digest, and seven-day validity window. GitHub Actions is not used as a CodePulse execution service; any future CI integration must run in a repository owned and controlled by the user.
+Results are accepted only when the attestation matches the local daemon, runner policy, image digest, and seven-day validity window. GitHub Actions is not used as a Nerva X execution service; any future CI integration must run in a repository owned and controlled by the user.
 
 The mapper conservatively adds pytest fixture and route/test-client edges. Reflection, monkeypatching, dynamic imports, unknown clients, external services, and unsupported dependencies remain unresolved and are reported as limitations rather than executed or inferred.
 
@@ -158,4 +158,4 @@ The runtime role needs CRUD only on the credit tables (and no DDL); the migratio
 
 Migration 7 adds only `github_webhook_deliveries` and `pull_request_analyses`; it preserves all existing records. Configure a GitHub App with the minimum permissions needed by this feature: **Metadata: read-only**, **Contents: read-only**, **Pull requests: read-only**, and **Issues: read/write** to publish one evidence-backed issue comment per analyzed revision. Set the backend-only `CODEPULSE_GITHUB_APP_ID`, `CODEPULSE_GITHUB_APP_PRIVATE_KEY`, and `CODEPULSE_GITHUB_WEBHOOK_SECRET`; set the non-secret frontend `NEXT_PUBLIC_GITHUB_APP_INSTALL_URL` to the App installation URL. Configure the App webhook URL as `https://<API-origin>/api/github/webhook`, content type `application/json`, and subscribe only to Pull requests (`opened`, `reopened`, and synchronize/update events are processed). GitHub signs each request with HMAC-SHA256 and duplicate delivery IDs/revisions are ignored.
 
-Import a public repository into a CodePulse project to connect it, then install the App for that repository. The workspace shows pull-request history and comment links. Analysis downloads bounded base/head archives, parses them, runs the existing static engine, and publishes changed functions, affected dependency paths, recommended tests, and explicit static-analysis limitations. No imported code is executed, no dependencies are installed, and no GitHub Actions runner is used.
+Import a public repository into a Nerva X project to connect it, then install the App for that repository. The workspace shows pull-request history and comment links. Analysis downloads bounded base/head archives, parses them, runs the existing static engine, and publishes changed functions, affected dependency paths, recommended tests, and explicit static-analysis limitations. No imported code is executed, no dependencies are installed, and no GitHub Actions runner is used.

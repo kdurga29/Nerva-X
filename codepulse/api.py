@@ -67,7 +67,7 @@ async def lifespan(app):
         except asyncio.CancelledError:pass
 
 
-app = FastAPI(title='CodePulse', docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+app = FastAPI(title='Nerva X', docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 
 
 class RequestBudget:

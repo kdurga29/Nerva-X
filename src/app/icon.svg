@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title">
+  <title id="title">Nerva X</title>
+  <rect width="64" height="64" rx="16" fill="#111827"/>
+  <path d="M11 35h10l5-16 10 28 6-16h11" fill="none" stroke="#f8fafc" stroke-linecap="round" stroke-linejoin="round" stroke-width="5"/>
+  <path d="M20 13h24" fill="none" stroke="#7dd3fc" stroke-linecap="round" stroke-width="4"/>
+</svg>

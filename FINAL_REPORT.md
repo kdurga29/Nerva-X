@@ -1,4 +1,4 @@
-# CodePulse Final Development and Release Validation
+# Nerva X Final Development and Release Validation
 
 ## Authentication/profile follow-up — 2026-12-10
 
@@ -103,10 +103,10 @@ Decision: **BLOCKED — not production-release ready**
 
 ## Exact manual Kinde dashboard instructions
 
-1. In **Settings -> Applications**, open CodePulse and add callback `http://127.0.0.1:3000/api/auth/kinde_callback`.
+1. In **Settings -> Applications**, open Nerva X and add callback `http://127.0.0.1:3000/api/auth/kinde_callback`.
 2. Add logout redirect `http://127.0.0.1:3000/login`. Register HTTPS production values separately; `localhost` and `127.0.0.1` differ.
-3. Go to **Settings -> Environment -> Authentication**. Add/configure Google, Microsoft, and GitHub under Social connections, configure email OTP/passwordless, then copy each tile's **Connection ID**. Enable the four methods for CodePulse under **Application -> View details -> Authentication**.
-4. The local variables `KINDE_GOOGLE_CONNECTION_ID`, `KINDE_GITHUB_CONNECTION_ID`, and `KINDE_MICROSOFT_CONNECTION_ID` are now configured in ignored `.env.local`. Confirm the IDs correspond to the enabled tenant connections by completing one real sign-in. Do not put client secrets in these variables or source. CodePulse does not implement local password/provider OAuth endpoints.
+3. Go to **Settings -> Environment -> Authentication**. Add/configure Google, Microsoft, and GitHub under Social connections, configure email OTP/passwordless, then copy each tile's **Connection ID**. Enable the four methods for Nerva X under **Application -> View details -> Authentication**.
+4. The local variables `KINDE_GOOGLE_CONNECTION_ID`, `KINDE_GITHUB_CONNECTION_ID`, and `KINDE_MICROSOFT_CONNECTION_ID` are now configured in ignored `.env.local`. Confirm the IDs correspond to the enabled tenant connections by completing one real sign-in. Do not put client secrets in these variables or source. Nerva X does not implement local password/provider OAuth endpoints.
 5. Google: create a Google OAuth web client, add Kinde's displayed redirect URI in Google Cloud Console, then enter the client ID/secret in Kinde and enable it.
 6. Microsoft: create an Entra app registration, use Kinde's displayed redirect URI, create a client secret, select the required account type/tenant, then enter client ID/secret/tenant in Kinde and enable it.
 7. GitHub: create the OAuth/connected-app credentials requested by Kinde, use Kinde's displayed callback URI, enter client ID/secret in Kinde, and enable it. This remains separate from repository import.

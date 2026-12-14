@@ -18,6 +18,12 @@ The approved local WSL services, CPU coding model, CodeBERT embeddings and attes
 
 If port 8000 is already serving an older CodePulse process, restart that process to load the updated backend before using the new frontend. Test runs deliberately do not stop an existing server.
 
+## Nerva X branding migration
+
+The application presents itself as **Nerva X** and uses `nervax` for new URL-compatible local identifiers. Internal packages, database roles, `CODEPULSE_*` variables, API paths, saved records and external service URLs remain unchanged.
+
+For a future provider-side rename: rename Render services only after checking service references; keep current URLs and environment variable names until health and authenticated smoke tests pass; verify Render's GitHub source and App webhook after any repository rename; and add new Google/GitHub OAuth callback origins before removing old ones. Callback paths remain `/api/auth/callback/google` and `/api/auth/callback/github`. No external service URL or OAuth configuration was changed by this rebrand.
+
 For POSIX shells create/activate the virtual environment and use its `python`/`pip`. The supplied VS Code tasks use Windows interpreter paths; adapt those when using POSIX.
 
 The environment template is `.env.example`. Uvicorn does not implicitly load `.env`; pass `--env-file .env` or set variables in your shell. Next.js loads its environment files normally. Do not commit a populated environment file. For local source-only development, SQLite needs no external service. PostgreSQL and Redis are mandatory in production. Local AI is optional; the core works without paid services or model downloads.
@@ -86,3 +92,14 @@ Back up PostgreSQL, encrypt backups, restrict access and test restoration. Defin
 ## Hardware
 
 The tested core runs on CPU with the existing Python 3.13.3 environment and Node 24.18.0. Budget roughly 2–4 GB RAM for development with both frontend and backend, plus dependency/build space; this is operational guidance, not a measured minimum. Optional PyTorch and model weights need substantially more disk/RAM. A quantized 7B coding model commonly requires several GB for weights plus context/runtime memory; verify the selected model's requirements. GPU acceleration is optional and was not tested. PostgreSQL/Redis production capacity depends on tenant count and stored source volume.
+## Nerva X branding migration
+
+The application now presents itself as **Nerva X** and uses `nervax` for new URL-compatible local identifiers. Internal Python packages, database roles, `CODEPULSE_*` environment variables, API paths, saved records and external service URLs remain unchanged for compatibility.
+
+When you are ready to rename hosted resources, do this as a controlled provider-side migration:
+
+1. Render: rename services to names such as `nervax-api` and `nervax-frontend` only after checking every service reference. Keep the existing environment variable names and current public URLs until a health check and authenticated smoke test pass; update `CODEPULSE_API_URL` only after the new backend URL is verified.
+2. GitHub: rename the repository in GitHub settings, then verify Render's repository source, GitHub App installation/webhook, and documentation links. GitHub redirects the old repository URL, but do not remove the old URL until imports and PR webhooks are confirmed.
+3. OAuth: do not replace existing callback URLs in provider dashboards during this code change. If the frontend origin changes, add the new Google and GitHub callbacks first, test login/session/logout, then remove old callbacks only after successful production verification. The callback paths remain `/api/auth/callback/google` and `/api/auth/callback/github`.
+
+No external service URL, OAuth configuration, credential, database role or Render deployment was changed by the rebrand.

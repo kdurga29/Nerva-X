@@ -10,7 +10,7 @@ def payload(analysis, files, *, project_name, snapshot_label, job_state):
         start, end = max(0, line - 2), min(len(lines), line + 1)
         return {'file': path, 'line': line, 'symbol': node.get('id', ''), 'quote': '\n'.join(lines[start:end])}
     affected, tests = analysis.get('affected', []), analysis.get('tests', [])
-    return {'title': 'CodePulse change impact report', 'project': project_name, 'snapshot': snapshot_label,
+    return {'title': 'Nerva X change impact report', 'project': project_name, 'snapshot': snapshot_label,
             'job_state': job_state, 'scope': analysis.get('scope', 'Static analysis'),
             'model': analysis.get('model', 'static distance baseline'), 'summary': analysis.get('summary', {}),
             'affected_functions': affected[:100],

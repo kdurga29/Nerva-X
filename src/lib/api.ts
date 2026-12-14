@@ -17,7 +17,7 @@ export async function api<T>(path: string, data?: unknown, method?: string, opti
   return result as T;
   } catch(error) {
     if(timedOut)throw new Error('The server did not respond in time. Check the connection and retry.');
-    if(error instanceof TypeError)throw new Error('Could not reach CodePulse. Check that the frontend and backend are running.');
+    if(error instanceof TypeError)throw new Error('Could not reach Nerva X. Check that the frontend and backend are running.');
     throw error;
   } finally {clearTimeout(timer);options.signal?.removeEventListener('abort',cancel);}
 }

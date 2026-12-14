@@ -40,7 +40,7 @@ def _token(installation_id):
 def _comment(result, repository, number, title, analysis_id, token):
     marker = f'<!-- codepulse-pr-analysis:{analysis_id} -->'
     summary = result.get('summary', {})
-    lines = [marker, '## CodePulse static pull request analysis', '',
+    lines = [marker, '## Nerva X static pull request analysis', '',
              f'**{title or "Pull request"}** · `{repository}#{number}`', '',
              f"Changed functions: **{summary.get('changed', 0)}** · Affected functions: **{summary.get('affected', 0)}** · Recommended tests: **{summary.get('recommended', 0)}**", '']
     changes = list(result.get('changes', {}).keys())[:12]
@@ -54,7 +54,7 @@ def _comment(result, repository, number, title, analysis_id, token):
         lines.append('- No affected callers were resolved; dynamic dependencies may still exist.')
     for item in result.get('tests', [])[:8]:
         lines.append(f"- Test `{item.get('id', 'unknown')}` — {item.get('reason', 'Review the recommended test.')}")
-    lines.extend(['', '> This is static analysis of changed source. CodePulse did not execute repository code.',
+    lines.extend(['', '> This is static analysis of changed source. Nerva X did not execute repository code.',
                   '> Review exact source and test evidence before merging.', ''])
     body = {'body': '\n'.join(lines)}
     comments_url = f'https://api.github.com/repos/{repository}/issues/{int(number)}/comments'
