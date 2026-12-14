@@ -82,14 +82,30 @@ def validate_candidate_contract(original, corrected):
 
     for function in (n for n in ast.walk(after) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))):
         parents = {child: parent for parent in ast.walk(function) for child in ast.iter_child_nodes(parent)}
-        nullable = {arg.arg for arg, default in zip(function.args.args[-len(function.args.defaults):], function.args.defaults)
-                    if isinstance(default, ast.Constant) and default.value is None} if function.args.defaults else set()
+        nullable_args = {arg.arg for arg, default in zip(function.args.args[-len(function.args.defaults):], function.args.defaults)
+                         if isinstance(default, ast.Constant) and default.value is None} if function.args.defaults else set()
+
+        def assigned_names(target):
+            return {item.id for item in ast.walk(target) if isinstance(item, ast.Name)}
+
+        def nullable_at(line):
+            """Track definitions that precede this call conservatively."""
+            nullable = set(nullable_args)
+            assignments = sorted((item for item in ast.walk(function)
+                                  if isinstance(item, ast.Assign) and item.lineno < line),
+                                 key=lambda item: item.lineno)
+            for assignment in assignments:
+                names = set().union(*(assigned_names(target) for target in assignment.targets))
+                if isinstance(assignment.value, ast.Constant) and assignment.value.value is None:
+                    nullable.update(names)
+                else:
+                    nullable.difference_update(names)
+            return nullable
+
         for node in ast.walk(function):
-            if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant) and node.value.value is None:
-                nullable.update(target.id for target in node.targets if isinstance(target, ast.Name))
             if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and
                     node.func.attr == 'strip' and isinstance(node.func.value, ast.Name) and
-                    node.func.value.id in nullable and not guarded_call(node, node.func.value.id, parents)):
+                    node.func.value.id in nullable_at(node.lineno) and not guarded_call(node, node.func.value.id, parents)):
                 raise ValueError(f'Candidate calls strip() on nullable value {node.func.value.id}.')
 
 

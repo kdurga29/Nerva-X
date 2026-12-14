@@ -54,6 +54,57 @@ def test_candidate_contract_allows_guarded_nullable_strip():
                                 'def github_link(value=None):\n    if value is not None:\n        return value.strip()\n    return None\n')
 
 
+def test_real_flask_docs_github_link_tuple_unpacking_is_not_false_positive():
+    from codepulse.local_model import validate_candidate_contract
+    source = '''def github_link(name, rawtext, text, lineno, inliner, options=None, content=None):
+    app = inliner.document.settings.env.app
+    release = app.config.release
+    base_url = "https://github.com/pallets/flask/tree/"
+    if text.endswith(">"):
+        words, text = text[:-1].rsplit("<", 1)
+        words = words.strip()
+    else:
+        words = None
+    if words is None:
+        words = "https://example.invalid/" + text
+    return words
+'''
+    validate_candidate_contract(source, source)
+
+
+def test_bounded_repair_uses_actual_flask_github_link_flow(monkeypatch):
+    import json
+    from codepulse import inference
+    from codepulse.local_model import candidate
+    source = '''def github_link(name, rawtext, text, lineno, inliner, options=None, content=None):
+    if text.endswith(">"):
+        words, text = text[:-1].rsplit("<", 1)
+        words = words.strip()
+    else:
+        words = None
+    if words is None:
+        words = "https://example.invalid/" + text
+    return words
+'''
+    calls = []
+    old = '        words = "https://example.invalid/" + text'
+    def generated(*args, **kwargs):
+        calls.append(args[0])
+        new = old + ('\n        words = None\n        words = words.strip()' if len(calls) == 1 else '\n        words = words.strip()')
+        return {'text': json.dumps({'edits': [{'old': old, 'new': new}], 'explanation': 'Bounded repair.'}), 'provider': 'groq'}
+    monkeypatch.setattr(inference, 'generate', generated)
+    result = candidate({'docs/conf.py': source}, 'docs/conf.py', 'Fix github_link safely')
+    assert len(calls) == 2
+    assert 'nullable value words' in calls[1]
+    assert result['verified'] is False
+
+
+def test_runtime_safety_errors_are_actionable():
+    from codepulse.inference import safe_ai_error
+    message = safe_ai_error(RuntimeError('AI patch failed runtime-safety validation. Candidate calls strip() on nullable value words.'))
+    assert 'nullable value words' in message
+
+
 def test_candidate_retries_validation_with_specific_feedback(monkeypatch):
     import json
     from codepulse import inference

@@ -26,6 +26,8 @@ def safe_ai_error(error):
         return 'AI response failed structured JSON validation.'
     if 'source-contract validation' in lower or 'outside the requested function' in lower:
         return 'AI patch failed source-contract validation.'
+    if 'runtime-safety validation' in lower or 'nullable value' in lower or 'strip() on none' in lower:
+        return 'AI patch failed runtime-safety validation: ' + text[:300]
     if 'citation' in lower or 'snapshot text' in lower:
         return 'AI source citation validation failed.'
     if 'provider' in lower or isinstance(error, ModelUnavailable):

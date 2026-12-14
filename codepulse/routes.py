@@ -557,7 +557,9 @@ def generate_patch(project_id: str, data: GeneratePatchInput, user=Depends(curre
             return patch_view(patch)
     except (RuntimeError, ValueError) as error:
         from codepulse.inference import safe_ai_error
-        raise HTTPException(503, 'AI patch generation failed: ' + safe_ai_error(error))
+        detail = safe_ai_error(error)
+        status = 422 if 'validation' in detail.lower() else 503
+        raise HTTPException(status, 'AI patch generation failed: ' + detail)
 
 
 class RepairInput(GeneratePatchInput):
