@@ -53,6 +53,13 @@ def _comment(result, repository, number, title, analysis_id, token):
         lines.append(f"- `{item.get('id', 'unknown')}` ({item.get('file', 'unknown')}:{item.get('line', '?')}) — {path}")
     if not result.get('affected'):
         lines.append('- No affected callers were resolved; dynamic dependencies may still exist.')
+    findings = result.get('breaking_changes', [])
+    lines.extend(['', '### Breaking changes'])
+    if findings:
+        for item in findings[:12]:
+            lines.append(f"- **{item.get('severity', 'Low')}** `{item.get('symbol', 'unknown')}` — {item.get('reason', '')} ({item.get('status', 'potential')}, confidence {item.get('confidence', 'low')}; {item.get('file', 'unknown')}:{item.get('line', '?')})")
+    else:
+        lines.append('- No deterministic breaking changes were confirmed.')
     for item in result.get('tests', [])[:8]:
         lines.append(f"- Test `{item.get('id', 'unknown')}` — {item.get('reason', 'Review the recommended test.')}")
     lines.extend(['', '> This is static analysis of changed source. Nerva X did not execute repository code.',

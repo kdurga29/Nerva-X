@@ -145,7 +145,10 @@ def compare(before,after, before_files=None, after_files=None):
     return changes
 
 def analyze(files, changed=None, before=None, ranker=None):
+    from .breaking import detect
     symbols,graph,warnings,unresolved,resolution=index_report(files)
+    breaking_changes, breaking_summary, breaking_warnings = detect(before, files)
+    warnings += breaking_warnings
     if before is not None:
         old,oldgraph,w,u=index(before); warnings+=w; changes=compare(old,symbols,before,files)
         # Retain old edges for deleted functions; conservative union for changed calls.
@@ -186,13 +189,28 @@ def analyze(files, changed=None, before=None, ranker=None):
                 'unresolved_internal':internal_unknown, 'unknown':unresolved-external-builtins-internal_unknown}
     callers = len(set(distance)-changes.keys())
     direct_callees = len({callee for name in changes for callee in graph.get(name, set())})
+    for finding in breaking_changes:
+        symbol = finding.get('symbol')
+        impacted = []
+        for name, item_distance in sorted(distance.items(), key=lambda value: (value[1], value[0])):
+            if name == symbol or symbol in paths.get(name, []):
+                impacted.append({'id': name, 'distance': item_distance, 'path': paths.get(name, [name])})
+        finding['dependency_impact'] = impacted[:100]
     context = {'callers':callers, 'direct_callees':direct_callees,
                'message': ('No function changes were identified. Module-level changes may still affect behavior.' if not changes else
                            'No connected callers were resolved for this selection. This is not proof of independence: dynamic dispatch, fixtures and external entry points can be missed. Impact follows callers; outgoing calls are not automatically affected callers.' if not callers else
                            'Impact follows resolved callers of the changed functions. Unlinked tests are grouped separately and may still fail.')}
     ranking_explanation = ('A learned ranker was explicitly supplied for this analysis.' if ranker is not None else
                           'Imported repositories use static call distance. Trained ML/GNN checkpoints are evaluation artifacts from a small three-project benchmark; none has been validated and promoted for this repository. Scores order tests and are not failure probabilities.')
-    return {'call_coverage':coverage,'dependency_context':context,'ranking_explanation':ranking_explanation,'resolution_summary':{k:v for k,v in resolution.items() if k not in {'resolved_details','unresolved_details'}},'unresolved_details':resolution['unresolved_details'][:200],'unresolved_details_truncated':len(resolution['unresolved_details'])>200,'changes':changes,'file_changes':file_changes,'cycles':sorted(cycles),'affected':affected,'tests':tests,'symbols':len(symbols),'edges':sum(map(len,graph.values())),'unresolved_calls':unresolved,'warnings':warnings,'model':'learned ranking' if ranker is not None else 'static distance baseline','graph_edges':[[a,b] for a in sorted(graph) for b in sorted(graph[a]) if a in distance and b in distance]}
+    return {'call_coverage':coverage,'dependency_context':context,'ranking_explanation':ranking_explanation,
+            'resolution_summary':{k:v for k,v in resolution.items() if k not in {'resolved_details','unresolved_details'}},
+            'unresolved_details':resolution['unresolved_details'][:200],
+            'unresolved_details_truncated':len(resolution['unresolved_details'])>200,
+            'changes':changes,'breaking_changes':breaking_changes,'breaking_summary':breaking_summary,
+            'file_changes':file_changes,'cycles':sorted(cycles),'affected':affected,'tests':tests,
+            'symbols':len(symbols),'edges':sum(map(len,graph.values())),'unresolved_calls':unresolved,
+            'warnings':warnings,'model':'learned ranking' if ranker is not None else 'static distance baseline',
+            'graph_edges':[[a,b] for a in sorted(graph) for b in sorted(graph[a]) if a in distance and b in distance]}
 
 def analyze_repo(root, changed=None, commit=None, ranker=None):
     if commit:

@@ -17,8 +17,12 @@ def explain(result):
         test['reason'] = ('Calls affected code through ' + ' → '.join(test['path']) if test['path']
                           else 'No resolved static call path; dynamic dependencies may still exist.')
         test['priority'] = 'High' if test['distance'] is not None and test['distance'] <= 2 else 'Review' if test['distance'] is not None else 'Unlinked'
+    breaking = result.get('breaking_summary', {})
     result['summary'] = {'changed': len(result['changes']), 'affected': len(result['affected']),
-                         'tests': len(result['tests']), 'recommended': sum(t['distance'] is not None for t in result['tests'])}
+                         'tests': len(result['tests']), 'recommended': sum(t['distance'] is not None for t in result['tests']),
+                         'breaking': len(result.get('breaking_changes', [])),
+                         'critical_breaking': breaking.get('critical', 0),
+                         'confirmed_breaking': breaking.get('confirmed', 0)}
     return result
 
 
