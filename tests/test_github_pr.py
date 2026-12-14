@@ -81,3 +81,32 @@ def test_pr_comment_logs_sanitized_github_failure_and_is_retryable(monkeypatch, 
     assert 'stage=comment_create' in message and 'status=403' in message and 'request_id=req-sanitized' in message
     assert 'installation-token' not in message
     assert 'Resource not accessible by integration' in message
+
+
+def test_completed_analysis_without_comment_is_reprocessed(client, monkeypatch):
+    from codepulse.github_pr import _run
+
+    sign_in(client, 'pr-retry@example.com')
+    project = client.post('/api/projects', json={'name': 'Retry project'}).json()['id']
+    with storage.session() as db:
+        record = storage.PullRequestAnalysis(project_id=project, repository_full_name='acme/demo',
+                                             number=7, title='Retry me', action='opened',
+                                             base_sha='base-sha', head_sha='head-sha',
+                                             state='completed', result='{}', comment_url=None)
+        db.add(record)
+        db.commit()
+        analysis_id = record.id
+    calls = []
+    monkeypatch.setattr('codepulse.github_pr._token', lambda installation_id: 'token')
+    monkeypatch.setattr('codepulse.github_pr.github_archive', lambda *args, **kwargs: b'archive')
+    monkeypatch.setattr('codepulse.github_pr.unpack', lambda value: {'app.py': 'def run(): return 1'})
+    monkeypatch.setattr('codepulse.github_pr.analyze', lambda head, before=None: {'summary': {}})
+    monkeypatch.setattr('codepulse.github_pr.explain', lambda value: {'summary': {}})
+    monkeypatch.setattr('codepulse.github_pr._comment', lambda *args: calls.append(args) or 'https://github.com/comment/1')
+
+    _run(analysis_id, 'acme/demo', 7, 'Retry me', 'base-sha', 'head-sha', 123)
+
+    assert calls
+    with storage.session() as db:
+        saved = db.get(storage.PullRequestAnalysis, analysis_id)
+        assert saved.state == 'completed' and saved.comment_url == 'https://github.com/comment/1'

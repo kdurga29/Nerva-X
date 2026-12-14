@@ -24,6 +24,7 @@ from codepulse.jobs import explain
 logger = logging.getLogger('codepulse.github_pr')
 pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix='codepulse-github-pr')
 lock = threading.Lock()
+STALE_RETRY_SECONDS = 15 * 60
 
 
 def verify_signature(body, signature, secret):
@@ -80,7 +81,7 @@ def _run(analysis_id, repository, number, title, base_sha, head_sha, installatio
     try:
         with session() as db:
             record = db.get(PullRequestAnalysis, analysis_id)
-            if not record or record.state == 'completed':
+            if not record or (record.state == 'completed' and record.comment_url):
                 return
             record.state, record.updated = 'running', time.time()
             db.commit()
@@ -140,7 +141,16 @@ def receive(delivery_id, event, payload):
             PullRequestAnalysis.number == number, PullRequestAnalysis.head_sha == head_sha))
         if record:
             db.commit()
-            if record.state in {'failed', 'completed'} and not record.comment_url:
+            retryable = record.state in {'queued', 'failed', 'completed'} and not record.comment_url
+            stale = record.state == 'running' and not record.comment_url and time.time() - record.updated >= STALE_RETRY_SECONDS
+            if retryable or stale:
+                if stale:
+                    record.state = 'failed'
+                    record.error = 'Previous analysis worker attempt expired before comment publication.'
+                    record.updated = time.time()
+                    db.commit()
+                logger.info('github_pr_retry_scheduled repo=%s number=%s state=%s stale=%s',
+                            full_name, number, record.state, stale)
                 pool.submit(_run, record.id, full_name, number, record.title, base_sha, head_sha,
                             (repository.get('installation') or {}).get('id') or payload.get('installation', {}).get('id'))
             return {'accepted': True, 'duplicate': True, 'analysis_id': record.id}
