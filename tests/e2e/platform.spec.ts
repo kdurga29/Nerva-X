@@ -60,6 +60,25 @@ test('demo displays actual graph and measured verification',async({page},testInf
  expect((await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa']).analyze()).violations).toEqual([]);
 });
 
+test('GA4 is consent-gated and excludes payment callbacks',async({page})=>{
+ test.skip(!process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID,'Requires the configured GA4 measurement ID.');
+ await page.goto('/');
+ await expect(page.getByRole('complementary',{name:'Analytics consent'})).toBeVisible();
+ expect(await page.locator('script[src*="googletagmanager.com"]').count()).toBe(0);
+ await page.getByRole('button',{name:'Reject'}).click();
+ expect(await page.locator('script[src*="googletagmanager.com"]').count()).toBe(0);
+ await page.getByRole('button',{name:/Analytics disabled/}).click();
+ await page.getByRole('button',{name:'Accept analytics'}).click();
+ await expect.poll(()=>page.locator('script[src*="googletagmanager.com"]').count()).toBe(1);
+ const callbackPage=await page.context().newPage();
+ await callbackPage.goto('/pricing?cashfree_order_id=callback-test');
+ expect(await callbackPage.locator('script[src*="googletagmanager.com"]').count()).toBe(0);
+ expect(await callbackPage.getByRole('complementary',{name:'Analytics consent'}).count()).toBe(0);
+ await callbackPage.close();
+ await page.getByRole('button',{name:'Revoke'}).click();
+ await expect(page.getByRole('complementary',{name:'Analytics consent'})).toBeVisible();
+});
+
 test('account, ZIP snapshots, comparison, source, history, candidate approval and settings',async({page},testInfo)=>{
  test.skip(!process.env.CODEPULSE_AUTH_STORAGE_STATE,'Requires a real authenticated Auth.js storage state.');
  const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));

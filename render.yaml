@@ -99,6 +99,8 @@ services:
         sync: false
       - key: BING_SITE_VERIFICATION
         sync: false
+      - key: NEXT_PUBLIC_GA_MEASUREMENT_ID
+        value: G-3SQ4KHYQMN
 
   - type: keyvalue
     name: codepulse-redis
