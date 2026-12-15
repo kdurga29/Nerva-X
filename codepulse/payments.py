@@ -15,8 +15,9 @@ import urllib.request
 
 from sqlalchemy import select
 
-from codepulse.storage import CreditAccount, CreditLedger, PaymentOrder, PaymentWebhookEvent, User, session
-from codepulse.usage import _insert_if_missing, _periods, default_plan, plan_credits
+from codepulse.storage import (PaymentOrder, PaymentWebhookEvent, SandboxCreditAccount,
+                               SandboxCreditLedger, User, session)
+from codepulse.usage import _insert_if_missing
 
 
 API_VERSION = '2025-01-01'
@@ -46,6 +47,19 @@ def enabled():
 def plans():
     return {'enabled': enabled(), 'mode': 'sandbox', 'currency': 'INR',
             'plans': [{'id': key, **value} for key, value in PLANS.items()]}
+
+
+def sandbox_allowed_email(email):
+    allowed = {item.strip().casefold() for item in os.getenv(
+        'CASHFREE_SANDBOX_ALLOWED_EMAILS', '').split(',') if item.strip()}
+    return bool(email) and email.casefold() in allowed
+
+
+def access(user_id):
+    with session() as db:
+        user = db.get(User, user_id)
+    return {'enabled': enabled(), 'mode': 'sandbox', 'environment': 'sandbox',
+            'allowed': bool(user and sandbox_allowed_email(user.email))}
 
 
 def _credentials():
@@ -84,6 +98,8 @@ def _validate_key(value):
 
 def _view(order):
     return {'id': order.id, 'provider': 'cashfree' if order.cashfree_order_id else 'legacy',
+            'environment': order.payment_environment or 'legacy',
+            'is_sandbox': order.payment_environment == 'sandbox',
             'plan': order.plan, 'amount_paise': order.amount_paise, 'currency': order.currency,
             'credits': order.credits, 'status': order.status,
             'cashfree_order_id': order.cashfree_order_id,
@@ -116,6 +132,8 @@ def create_order(user_id, plan, idempotency_key):
         user = db.get(User, user_id)
         if not user:
             raise PaymentError('User account was not found.', 404)
+        if not sandbox_allowed_email(user.email):
+            raise PaymentError('Cashfree Sandbox access is restricted to approved accounts.', 403)
         customer_email = user.email
         existing = db.scalar(select(PaymentOrder).where(PaymentOrder.user_id == user_id,
                                                          PaymentOrder.idempotency_key == idempotency_key))
@@ -142,7 +160,8 @@ def create_order(user_id, plan, idempotency_key):
                                  razorpay_order_id=f'legacy_{order_id}', plan=plan,
                                  amount_paise=pricing['amount_paise'], credits=pricing['credits'],
                                  cashfree_order_id=cashfree_order_id,
-                                 cashfree_payment_session_id=payment_session_id)
+                                 cashfree_payment_session_id=payment_session_id,
+                                 payment_environment='sandbox')
             db.add(order)
             db.commit()
             return {**_view(order), 'payment_session_id': payment_session_id}
@@ -173,33 +192,32 @@ def _allocate(order_id, payment_id):
         order = db.scalar(select(PaymentOrder).where(PaymentOrder.cashfree_order_id == order_id).with_for_update())
         if not order:
             raise PaymentError('Payment order was not found.', 404)
+        if order.payment_environment != 'sandbox':
+            raise PaymentError('This payment is not eligible for sandbox credit allocation.', 409)
         if order.cashfree_payment_id and order.cashfree_payment_id != payment_id:
             raise PaymentError('Payment order is already associated with another payment.', 409)
-        ledger = db.scalar(select(CreditLedger).where(CreditLedger.user_id == order.user_id,
-                                                       CreditLedger.operation_id == f'payment:{order.id}',
-                                                       CreditLedger.attempt == 0).with_for_update())
-        if ledger and ledger.status == 'payment_captured':
+        ledger = db.scalar(select(SandboxCreditLedger).where(SandboxCreditLedger.user_id == order.user_id,
+                                                       SandboxCreditLedger.operation_id == f'payment:{order.id}',
+                                                       SandboxCreditLedger.attempt == 0).with_for_update())
+        if ledger and ledger.status == 'sandbox_payment_captured':
             order.status, order.cashfree_payment_id = 'captured', payment_id
             order.updated = time.time()
             db.commit()
             return order, False
-        daily, monthly = _periods()
-        _insert_if_missing(db, CreditAccount, {'user_id': order.user_id, 'plan': default_plan(),
-            'credits_remaining': plan_credits(default_plan()), 'daily_used': 0, 'monthly_used': 0,
-            'daily_period': daily, 'monthly_period': monthly}, 'user_id')
-        account = db.scalar(select(CreditAccount).where(CreditAccount.user_id == order.user_id).with_for_update())
-        if account.monthly_period != monthly:
-            account.monthly_period, account.monthly_used = monthly, 0
-        if account.daily_period != daily:
-            account.daily_period, account.daily_used = daily, 0
-        account.plan = order.plan
+        _insert_if_missing(db, SandboxCreditAccount, {'user_id': order.user_id,
+            'credits_remaining': 0, 'total_credited': 0,
+            'created': time.time(), 'updated': time.time()}, 'user_id')
+        account = db.scalar(select(SandboxCreditAccount).where(
+            SandboxCreditAccount.user_id == order.user_id).with_for_update())
         account.credits_remaining += order.credits
+        account.total_credited += order.credits
+        account.updated = time.time()
         if not ledger:
-            ledger = CreditLedger(user_id=order.user_id, operation_id=f'payment:{order.id}', attempt=0,
-                                  credits=order.credits, status='payment_captured')
+            ledger = SandboxCreditLedger(user_id=order.user_id, operation_id=f'payment:{order.id}', attempt=0,
+                                        credits=order.credits, status='sandbox_payment_captured')
             db.add(ledger)
         else:
-            ledger.credits, ledger.status = order.credits, 'payment_captured'
+            ledger.credits, ledger.status = order.credits, 'sandbox_payment_captured'
         order.status, order.cashfree_payment_id, order.updated = 'captured', payment_id, time.time()
         db.commit()
         return order, True
@@ -211,6 +229,8 @@ def verify_payment(user_id, order_id):
                                                        PaymentOrder.user_id == user_id))
         if not stored:
             raise PaymentError('Payment order was not found.', 404)
+        if stored.payment_environment != 'sandbox':
+            raise PaymentError('This payment is not eligible for sandbox verification.', 409)
     remote = _cashfree_order(order_id)
     if round(remote['order_amount'] * 100) != stored.amount_paise:
         raise PaymentError('Payment amount does not match the selected plan.', 400)
@@ -312,6 +332,8 @@ def handle_webhook(body, signature, timestamp, event_id=None):
             local = db.scalar(select(PaymentOrder).where(PaymentOrder.cashfree_order_id == order_id).with_for_update())
             if not local:
                 raise PaymentError('Payment order was not found.', 404)
+            if local.payment_environment != 'sandbox':
+                raise PaymentError('This payment is not eligible for sandbox processing.', 409)
             if round(remote['order_amount'] * 100) != local.amount_paise or remote.get('order_currency') != 'INR':
                 raise PaymentError('Payment amount or currency does not match the order.', 400)
         if str(remote.get('order_status', '')).upper() == 'PAID' and status in {'', 'PAID', 'SUCCESS'}:
@@ -336,3 +358,11 @@ def history(user_id):
         orders = db.scalars(select(PaymentOrder).where(PaymentOrder.user_id == user_id)
                             .order_by(PaymentOrder.created.desc()).limit(50))
         return [_view(order) for order in orders]
+
+
+def sandbox_balance(user_id):
+    with session() as db:
+        account = db.get(SandboxCreditAccount, user_id)
+        return {'environment': 'sandbox', 'is_sandbox': True,
+                'available_credits': account.credits_remaining if account else 0,
+                'total_credited': account.total_credited if account else 0}

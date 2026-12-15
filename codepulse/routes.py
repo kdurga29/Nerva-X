@@ -48,6 +48,12 @@ def payment_plans():
     return plans()
 
 
+@router.get('/payments/access')
+def payment_access(user=Depends(current_user)):
+    from codepulse.payments import access
+    return access(user.id)
+
+
 class PaymentOrderRequest(BaseModel):
     plan: str = Field(pattern='^(starter|pro)$')
     idempotency_key: str = Field(min_length=8, max_length=80, pattern='^[A-Za-z0-9_-]+$')
@@ -101,6 +107,12 @@ def payment_cancel(data: PaymentCancelRequest, user=Depends(current_user)):
 def payment_history(user=Depends(current_user)):
     from codepulse.payments import history
     return {'payments': history(user.id)}
+
+
+@router.get('/payments/sandbox-balance')
+def payment_sandbox_balance(user=Depends(current_user)):
+    from codepulse.payments import sandbox_balance
+    return sandbox_balance(user.id)
 
 
 @router.post('/payments/webhook')

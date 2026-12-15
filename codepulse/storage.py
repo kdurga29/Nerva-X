@@ -25,6 +25,8 @@ RUNTIME_TABLE_PRIVILEGES = {
     'payment_webhook_events': ('SELECT', 'INSERT', 'UPDATE'),
     'github_webhook_deliveries': ('SELECT', 'INSERT', 'UPDATE'),
     'pull_request_analyses': ('SELECT', 'INSERT', 'UPDATE'),
+    'sandbox_credit_accounts': ('SELECT', 'INSERT', 'UPDATE'),
+    'sandbox_credit_ledger': ('SELECT', 'INSERT', 'UPDATE'),
 }
 
 
@@ -213,6 +215,7 @@ class PaymentOrder(Base):
     cashfree_order_id = Column(String(80), nullable=True)
     cashfree_payment_session_id = Column(String(240), nullable=True)
     cashfree_payment_id = Column(String(120), nullable=True)
+    payment_environment = Column(String(16), nullable=True)
     created = Column(Float, nullable=False, default=time.time)
     updated = Column(Float, nullable=False, default=time.time)
 
@@ -222,6 +225,27 @@ class PaymentWebhookEvent(Base):
     event_id = Column(String(160), primary_key=True)
     event = Column(String(64), nullable=False)
     status = Column(String(20), nullable=False, default='received')
+    created = Column(Float, nullable=False, default=time.time)
+
+
+class SandboxCreditAccount(Base):
+    __tablename__ = 'sandbox_credit_accounts'
+    user_id = Column(String(32), ForeignKey('users.id', ondelete='CASCADE'), primary_key=True)
+    credits_remaining = Column(Integer, nullable=False, default=0)
+    total_credited = Column(Integer, nullable=False, default=0)
+    created = Column(Float, nullable=False, default=time.time)
+    updated = Column(Float, nullable=False, default=time.time)
+
+
+class SandboxCreditLedger(Base):
+    __tablename__ = 'sandbox_credit_ledger'
+    __table_args__ = (UniqueConstraint('user_id', 'operation_id', 'attempt', name='uq_sandbox_credit_ledger_attempt'),)
+    id = Column(String(32), primary_key=True, default=identifier)
+    user_id = Column(String(32), ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    operation_id = Column(String(64), nullable=False)
+    attempt = Column(Integer, nullable=False)
+    credits = Column(Integer, nullable=False)
+    status = Column(String(32), nullable=False, default='sandbox_payment_captured')
     created = Column(Float, nullable=False, default=time.time)
 
 
@@ -280,7 +304,8 @@ def migrate():
         if 1 not in versions:
             excluded = {'recovery_codes', 'credit_accounts', 'ai_usage', 'credit_ledger', 'ai_spending_limits',
                         'payment_orders', 'payment_webhook_events',
-                        'github_webhook_deliveries', 'pull_request_analyses'}
+                        'github_webhook_deliveries', 'pull_request_analyses',
+                        'sandbox_credit_accounts', 'sandbox_credit_ledger'}
             Base.metadata.create_all(connection, tables=[t for t in Base.metadata.sorted_tables if t.name not in excluded])
             connection.execute(SchemaVersion.__table__.insert().values(version=1))
         if 2 not in versions:
@@ -329,6 +354,13 @@ def migrate():
                 Index('uq_payment_cashfree_order', PaymentOrder.__table__.c.cashfree_order_id,
                       unique=True).create(connection)
             connection.execute(SchemaVersion.__table__.insert().values(version=9))
+        if 10 not in versions:
+            existing_columns = {column['name'] for column in inspect(connection).get_columns('payment_orders')}
+            if 'payment_environment' not in existing_columns:
+                connection.execute(text('ALTER TABLE payment_orders ADD COLUMN payment_environment VARCHAR(16)'))
+            SandboxCreditAccount.__table__.create(connection, checkfirst=True)
+            SandboxCreditLedger.__table__.create(connection, checkfirst=True)
+            connection.execute(SchemaVersion.__table__.insert().values(version=10))
         if engine.dialect.name == 'postgresql':
             _ensure_runtime_privileges(connection)
 

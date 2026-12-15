@@ -47,7 +47,7 @@ def test_real_role_separation_migrations_and_scram_authentication(roles,monkeypa
         monkeypatch.setenv('CODEPULSE_DATABASE_URL',roles['migration'].render_as_string(hide_password=False))
         storage.database.cache_clear();storage.migrate();storage.migrate()
         with runtime.connect() as db:
-            assert list(db.execute(text('SELECT version FROM schema_version ORDER BY version')).scalars())==[1,2,3,4,5,6,7,8,9]
+            assert list(db.execute(text('SELECT version FROM schema_version ORDER BY version')).scalars())==[1,2,3,4,5,6,7,8,9,10]
             for table in storage.Base.metadata.sorted_tables:
                 privileges=storage.RUNTIME_TABLE_PRIVILEGES.get(
                     table.name, ('SELECT','INSERT','UPDATE','DELETE'))

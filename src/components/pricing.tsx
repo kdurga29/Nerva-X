@@ -10,14 +10,17 @@ import { Button } from './ui/button';
 
 type Plan = { id: 'starter'|'pro'; label: string; amount_paise: number; credits: number };
 type PlansResponse = { enabled: boolean; mode: string; currency: string; plans: Plan[] };
+type AccessResponse = { enabled: boolean; mode: string; environment: string; allowed: boolean };
 
 export function Pricing(){
  const {user,pending}=useAuthSession();
- const [config,setConfig]=useState<PlansResponse|null>(null),[busy,setBusy]=useState(''),[message,setMessage]=useState('');
+ const [config,setConfig]=useState<PlansResponse|null>(null),[access,setAccess]=useState<AccessResponse|null>(null),[busy,setBusy]=useState(''),[message,setMessage]=useState('');
  useEffect(()=>{void api<PlansResponse>('/payments/plans').then(setConfig).catch(()=>setMessage('Pricing is temporarily unavailable.'));},[]);
+ useEffect(()=>{if(user) void api<AccessResponse>('/payments/access').then(setAccess).catch(()=>setAccess(null)); else setAccess(null);},[user]);
  async function checkout(plan:Plan){
   if(!user){setMessage('Sign in before purchasing credits.');return;}
   if(!config?.enabled){setMessage('Cashfree Sandbox payments are disabled by the operator.');return;}
+  if(!access?.allowed){setMessage('Cashfree Sandbox access is restricted to approved test accounts.');return;}
   setBusy(plan.id);setMessage('Creating a secure sandbox order…');
   try{
    const order=await api<{cashfree_order_id:string;payment_session_id:string}>('/payments/orders',{plan:plan.id,idempotency_key:crypto.randomUUID()});
