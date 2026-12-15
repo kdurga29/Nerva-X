@@ -214,7 +214,7 @@ def analyze(files, changed=None, before=None, ranker=None):
     untested_affected = [{**item, 'recommendation_type': 'untested', 'execution_status': 'not_executed',
                           'confidence': 'high' if item['distance'] == 0 else 'medium',
                           'risk': 'high' if item['distance'] == 0 else 'medium',
-                          'reason': 'Affected function has no existing test with a resolved static path.'}
+                          'reason': 'Affected function has no existing test with a resolved or inferred static path.'}
                          for item in affected if not item['test'] and item['id'] not in covered]
     suggested = []
     for finding_index, finding in enumerate(breaking_changes):
@@ -238,21 +238,22 @@ def analyze(files, changed=None, before=None, ranker=None):
                           'file': finding.get('file', ''), 'line': finding.get('line', 0),
                           'source_evidence': finding.get('evidence', []),
                           'dependency_impact': finding.get('dependency_impact', [])})
-    if not any(item['distance'] is not None for item in tests):
-        for item in affected[:8]:
-            if item['id'] in covered:
-                continue
-            suggested.append({'id': f"scenario:affected:{item['id']}",
-                              'recommendation_type': 'suggested', 'execution_status': 'not_executed',
-                              'severity': 'High' if item['distance'] == 0 else 'Medium',
-                              'priority': 'High' if item['distance'] == 0 else 'Review',
-                              'confidence': 'low', 'status': 'potential', 'target': item['id'],
-                              'scenario': f"Exercise {item['id']} through its public entry point and assert the current behavior.",
-                              'reason': 'No existing test has a resolved or inferred path to this affected function.',
-                              'file': item['file'], 'line': item['line'],
-                              'source_evidence': [{'file': item['file'], 'line': item['line'], 'symbol': item['id'],
-                                                   'path': item.get('path', [])}],
-                              'dependency_impact': []})
+    suggested_targets = {item.get('target') for item in suggested}
+    for item in affected[:8]:
+        if item['id'] in covered or item['id'] in suggested_targets:
+            continue
+        suggested.append({'id': f"scenario:affected:{item['id']}",
+                          'recommendation_type': 'suggested', 'execution_status': 'not_executed',
+                          'severity': 'High' if item['distance'] == 0 else 'Medium',
+                          'priority': 'High' if item['distance'] == 0 else 'Review',
+                          'confidence': 'low', 'status': 'potential', 'target': item['id'],
+                          'scenario': f"Exercise {item['id']} through its public entry point and assert the current behavior.",
+                          'reason': 'No existing test has a resolved or inferred path to this affected function.',
+                          'file': item['file'], 'line': item['line'],
+                          'source_evidence': [{'file': item['file'], 'line': item['line'], 'symbol': item['id'],
+                                               'path': item.get('path', [])}],
+                          'dependency_impact': []})
+        suggested_targets.add(item['id'])
     dependency_graph = nx.DiGraph(graph)
     cycles = [sorted(c) for c in nx.strongly_connected_components(dependency_graph)
               if len(c) > 1 or (len(c) == 1 and dependency_graph.has_edge(next(iter(c)), next(iter(c))))]

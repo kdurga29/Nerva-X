@@ -58,3 +58,29 @@ def test_analysis_labels_framework_entry_mapping_as_inferred():
     assert mapped['confidence'] == 'medium'
     assert any(edge['category'] == 'framework_test_client' for edge in mapped['mapping_evidence'])
     assert result['test_mapping'][0]['mapping_kind'] == 'mixed'
+
+
+def test_indirect_test_client_helper_preserves_evidence_path():
+    files = {
+        'app.py': '''class Application:
+    def dispatch_request(self, request):
+        return None
+
+    def wsgi_app(self, environ, start_response):
+        return self.dispatch_request(environ)
+
+    def __call__(self, environ, start_response):
+        return self.wsgi_app(environ, start_response)
+''',
+        'tests/test_app.py': '''def request_home(client):
+    client.get('/')
+
+def test_home(client):
+    request_home(client)
+''',
+    }
+    result = analyze(files, changed='app.Application.dispatch_request')
+    mapped = next(item for item in result['tests'] if item['id'] == 'tests.test_app.test_home')
+    assert mapped['mapping_kind'] == 'mixed'
+    assert 'tests.test_app.request_home' in mapped['mapped_functions']
+    assert any(edge['category'] == 'framework_test_client' for edge in mapped['mapping_evidence'])

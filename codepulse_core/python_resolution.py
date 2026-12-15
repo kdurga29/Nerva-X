@@ -431,15 +431,19 @@ class Resolver:
 
         synthetic = []
         for name, info in self.symbols.items():
-            if not info.get('test'):
+            path_parts = set(PurePosixPath(info['file']).parts)
+            test_file = 'tests' in path_parts or PurePosixPath(info['file']).name.startswith('test_') \
+                or PurePosixPath(info['file']).name.endswith('_test.py')
+            if info.get('test'):
+                for argument in info.get('_args', []):
+                    targets = fixtures.get(argument, set())
+                    target = next(iter(targets)) if len(targets) == 1 else None
+                    if target and target != name:
+                        graph[name].add(target)
+                        synthetic.append({'caller': name, 'file': info['file'], 'line': info['line'],
+                                          'column': 1, 'call': argument, 'category': 'pytest_fixture', 'target': target})
+            if not test_file:
                 continue
-            for argument in info.get('_args', []):
-                targets = fixtures.get(argument, set())
-                target = next(iter(targets)) if len(targets) == 1 else None
-                if target and target != name:
-                    graph[name].add(target)
-                    synthetic.append({'caller': name, 'file': info['file'], 'line': info['line'],
-                                      'column': 1, 'call': argument, 'category': 'pytest_fixture', 'target': target})
             collector = next((item for item in self.collectors if name in item.functions), None)
             if not collector:
                 continue
