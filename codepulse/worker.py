@@ -109,16 +109,22 @@ def cancel(key):
 def reconcile():
     """Recover API/worker crashes and Redis restarts from the SQL outbox."""
     now = time.time()
+    terminal = []
     with session() as db:
         expired = list(db.scalars(select(WorkItem).where(WorkItem.state == 'running', WorkItem.lease_until < now)))
         for item in expired:
             # A fenced old process can no longer publish. Two retries are bounded.
+            failed = item.attempts >= 3
             db.execute(update(WorkItem).where(WorkItem.id == item.id, WorkItem.lease == item.lease,
                        WorkItem.lease_until < now, WorkItem.state == 'running').values(
-                state='queued' if item.attempts < 3 else 'failed', lease=None, lease_until=0,
-                message='Recovered after an interrupted worker' if item.attempts < 3 else 'Worker retry limit reached', updated=now))
+                state='failed' if failed else 'queued', lease=None, lease_until=0,
+                message='Recovered after an interrupted worker' if not failed else 'Worker retry limit reached', updated=now))
+            if failed and item.kind == 'analysis':
+                terminal.append(item.id)
         db.commit()
-        queued = list(db.scalars(select(WorkItem.id).where(WorkItem.state == 'queued')))
+        queued = list(db.scalars(select(WorkItem.id).where(WorkItem.state == 'queued').limit(16)))
+    for key in terminal:
+        sync_analysis(key)
     if queued:
         client().zadd(prefix()+'ready', {key: now for key in queued}, nx=True)
 
@@ -152,6 +158,7 @@ def publish(key, lease, **values):
 def run_item(key, lease):
     """A disposable child contains native parsing/encoding, killed at deadline."""
     from codepulse.investigation_control import InvestigationControl, InvestigationStopped
+    from codepulse.inference import operation_scope
     with session() as db:
         item = db.get(WorkItem, key)
         if not item or item.lease != lease or item.state != 'running':
@@ -190,35 +197,36 @@ def run_item(key, lease):
     observer = threading.Thread(target=monitor, daemon=True)
     observer.start()
     try:
-        if kind == 'investigation':
-            from codepulse.workflow import investigate
-            result = investigate(files, payload.get('symbol'), payload['question'], payload.get('agentic', False), control, user_id=item.owner)
-        elif kind == 'analysis':
-            from codepulse.jobs import explain
-            from codepulse_core.engine import analyze
-            progress('analysis', 20, 'Resolving source dependencies')
-            with session() as db:
-                before = db.get(Snapshot, payload.get('before_id')) if payload.get('before_id') else None
-                before_files = json.loads(before.files) if before else None
-            result = explain(analyze(files, changed=payload.get('symbol'), before=before_files))
-            result['scope'] = snapshot.label
-        elif kind == 'repair':
-            from codepulse.repair import bounded_repair
-            from codepulse.sandbox import require_validation
-            require_validation()
-            with session() as db:
-                baseline=db.get(Snapshot,payload['before_snapshot_id'])
-                if not baseline or baseline.project_id!=item.project_id:
-                    raise ValueError('Baseline snapshot no longer exists.')
-                before_files=json.loads(baseline.files)
-            progress('repair',10,'Establishing the real regression with unchanged tests')
-            result=bounded_repair(before_files,files,payload['path'],payload['tests'],payload['instruction'],
-                                  approved=True,max_attempts=payload['max_attempts'],control=control,user_id=item.owner)
-        elif kind == 'candidate':
-            from codepulse.local_model import candidate
-            result=candidate(files,payload['path'],payload['instruction'],control=control,user_id=item.owner)
-        else:
-            raise ValueError('Unknown background operation')
+        with operation_scope(key):
+            if kind == 'investigation':
+                from codepulse.workflow import investigate
+                result = investigate(files, payload.get('symbol'), payload['question'], payload.get('agentic', False), control, user_id=item.owner)
+            elif kind == 'analysis':
+                from codepulse.jobs import explain
+                from codepulse_core.engine import analyze
+                progress('analysis', 20, 'Resolving source dependencies')
+                with session() as db:
+                    before = db.get(Snapshot, payload.get('before_id')) if payload.get('before_id') else None
+                    before_files = json.loads(before.files) if before else None
+                result = explain(analyze(files, changed=payload.get('symbol'), before=before_files))
+                result['scope'] = snapshot.label
+            elif kind == 'repair':
+                from codepulse.repair import bounded_repair
+                from codepulse.sandbox import require_validation
+                require_validation()
+                with session() as db:
+                    baseline=db.get(Snapshot,payload['before_snapshot_id'])
+                    if not baseline or baseline.project_id!=item.project_id:
+                        raise ValueError('Baseline snapshot no longer exists.')
+                    before_files=json.loads(baseline.files)
+                progress('repair',10,'Establishing the real regression with unchanged tests')
+                result=bounded_repair(before_files,files,payload['path'],payload['tests'],payload['instruction'],
+                                      approved=True,max_attempts=payload['max_attempts'],control=control,user_id=item.owner)
+            elif kind == 'candidate':
+                from codepulse.local_model import candidate
+                result=candidate(files,payload['path'],payload['instruction'],control=control,user_id=item.owner)
+            else:
+                raise ValueError('Unknown background operation')
         control.check()
         if publish(key, lease, state='completed', progress=100, message='Answer ready' if kind=='investigation' else 'Analysis complete', result=json.dumps(result)):
             sync_analysis(key)
@@ -344,6 +352,37 @@ def serve(stop=None):
 
 def healthy():
     return heartbeat_status()['healthy']
+
+
+def diagnostics():
+    """Return bounded, non-sensitive worker and resource facts for health checks."""
+    try:
+        limit = max(1, min(4, int(os.getenv('CODEPULSE_MAX_ACTIVE_WORKERS', '1'))))
+    except ValueError:
+        limit = 1
+    result = {'enabled': enabled(), 'max_active_workers': limit, 'rss_mib': None}
+    if os.name != 'nt':
+        try:
+            with open('/proc/self/status', encoding='ascii') as stream:
+                for line in stream:
+                    if line.startswith('VmRSS:'):
+                        result['rss_mib'] = round(int(line.split()[1]) / 1024, 1)
+                        break
+        except (OSError, ValueError):
+            pass
+    if not enabled():
+        return result
+    try:
+        redis = client()
+        heartbeat = heartbeat_status()
+        result.update({'redis': 'ok', 'queue_depth': int(redis.zcard(prefix() + 'ready')),
+                       'heartbeats': heartbeat['heartbeats']})
+        if heartbeat['error']:
+            result.update({'redis': 'unavailable', 'redis_error': heartbeat['error']})
+    except Exception as error:
+        result.update({'redis': 'unavailable', 'queue_depth': None, 'heartbeats': 0,
+                       'redis_error': type(error).__name__})
+    return result
 
 
 def heartbeat_status():

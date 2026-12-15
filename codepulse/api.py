@@ -45,7 +45,12 @@ async def lifespan(app):
         migrate()
     from codepulse.worker import enabled, reconcile
     if enabled():
-        reconcile()
+        try:
+            reconcile()
+        except Exception as error:
+            # PostgreSQL remains authoritative; readiness will expose Redis
+            # failure while the API stays available for health diagnostics.
+            logger.warning('worker_reconcile_deferred category=%s', type(error).__name__)
     else:
         with session() as db:
             for job in db.scalars(select(Job).where(Job.state.in_(['running', 'queued']))):
@@ -161,9 +166,11 @@ def fixture_model():
 
 @app.get('/api/health')
 def health():
+    from codepulse.worker import diagnostics
     return {'status': 'ok', 'profile':os.getenv('CODEPULSE_RUNTIME_PROFILE','custom'), 'execution': 'configured; attestation and candidate approval required' if os.getenv('CODEPULSE_SANDBOX_VALIDATED')=='1' else 'disabled', 'ranker': 'static distance baseline',
             'semantic_model': 'configured' if os.getenv('CODEPULSE_EMBEDDING_MODEL') else 'unavailable',
-            'local_model': 'configured' if os.getenv('CODEPULSE_OLLAMA_MODEL') else 'unavailable'}
+            'local_model': 'configured' if os.getenv('CODEPULSE_OLLAMA_MODEL') else 'unavailable',
+            'worker': diagnostics()}
 
 
 @app.get('/api/ready')

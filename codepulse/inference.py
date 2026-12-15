@@ -7,6 +7,9 @@ import socket
 import threading
 import logging
 import uuid
+import hashlib
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 logger = logging.getLogger('codepulse.inference')
 
@@ -39,6 +42,25 @@ def safe_ai_error(error):
 
 
 GROQ_DEFAULT_MODEL = 'openai/gpt-oss-120b'
+_operation_scope = ContextVar('codepulse_operation_scope', default=None)
+
+
+@contextmanager
+def operation_scope(scope):
+    """Give all AI calls in one durable job stable, bounded operation IDs."""
+    token = _operation_scope.set(str(scope)[:48])
+    try:
+        yield
+    finally:
+        _operation_scope.reset(token)
+
+
+def _stable_operation_id(prompt):
+    scope = _operation_scope.get()
+    if not scope:
+        return uuid.uuid4().hex
+    digest = hashlib.sha256((scope + '\0' + prompt).encode('utf-8')).hexdigest()
+    return 'job-' + digest[:48]
 
 
 def configured_provider():
@@ -72,7 +94,7 @@ def generate(prompt, *, schema=None, max_tokens=500, timeout=30, control=None, o
     provider = configured_provider()
     if not provider:
         raise ModelUnavailable('No AI provider is configured.')
-    operation_id = operation_id or uuid.uuid4().hex
+    operation_id = operation_id or _stable_operation_id(prompt)
     if provider == 'groq':
         attempt = 0
         request_prompt = prompt

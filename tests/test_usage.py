@@ -1,7 +1,7 @@
 import pytest
 
 from codepulse import storage
-from codepulse.inference import ModelUnavailable
+from codepulse.inference import ModelUnavailable, generate, operation_scope
 from codepulse.usage import CreditLimitExceeded, reserve_attempt, settle_attempt, usage_snapshot
 
 
@@ -46,3 +46,18 @@ def test_credit_limit_blocks_before_provider(usage_db, monkeypatch):
     monkeypatch.setenv('CODEPULSE_PLAN_FREE_DAILY_CREDITS', '1')
     with pytest.raises(CreditLimitExceeded):
         reserve_attempt(usage_db, 'groq', 'model', 'x' * 4000, 1000, 'operation-3', 0)
+
+
+def test_recovered_job_scope_does_not_charge_same_ai_operation_twice(usage_db, monkeypatch):
+    monkeypatch.setenv('CODEPULSE_AI_PROVIDER', 'groq')
+    monkeypatch.setenv('GROQ_API_KEY', 'test-key')
+    monkeypatch.setattr('codepulse.inference._generate_groq', lambda *args, **kwargs: {
+        'text': 'ok', 'prompt_tokens': 2, 'completion_tokens': 3, 'generated_tokens': 3})
+    before = usage_snapshot(usage_db)['available_credits']
+    with operation_scope('durable-work-item'):
+        generate('stable prompt', user_id=usage_db, max_tokens=20, timeout=5)
+    with operation_scope('durable-work-item'):
+        generate('stable prompt', user_id=usage_db, max_tokens=20, timeout=5)
+    assert usage_snapshot(usage_db)['available_credits'] == before - 1
+    with storage.session() as db:
+        assert db.query(storage.AiUsage).count() == 1
