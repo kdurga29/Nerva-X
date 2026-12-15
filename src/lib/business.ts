@@ -1,17 +1,16 @@
 /** Owner-supplied business details. Empty values are intentionally not invented. */
 export const BUSINESS_INFO = {
   name: 'Nerva X',
-  legalName: '',
-  supportEmail: '',
-  privacyEmail: '',
+  legalName: 'Durga Devi K',
+  operator: 'Individual',
+  country: 'India',
+  supportEmail: 'durgadevi.2006@proton.me',
+  privacyEmail: 'durgadevi.2006@proton.me',
+  website: 'https://nerva-x.onrender.com',
   mailingAddress: '',
-  registrationDetails: '',
+  registrationDetails: 'No registered company or GST number currently exists.',
 } as const;
 
 export const missingBusinessDetails = [
-  'legal business name',
-  'support/contact email',
-  'privacy contact email',
-  'mailing address',
-  'registration and tax details',
+  'business address',
 ] as const;
