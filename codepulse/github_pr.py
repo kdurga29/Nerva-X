@@ -12,7 +12,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from sqlalchemy import select
+from sqlalchemy import select, func
 from sqlalchemy.exc import IntegrityError
 
 from codepulse.integrations import GitHubApiError, github_api_json, github_app_token, github_archive
@@ -25,6 +25,10 @@ logger = logging.getLogger('codepulse.github_pr')
 pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix='codepulse-github-pr')
 lock = threading.Lock()
 STALE_RETRY_SECONDS = 15 * 60
+MAX_PR_ATTEMPTS = 3
+PR_QUEUE_LIMIT = 8
+PR_RETRY_COOLDOWN_SECONDS = 60
+PR_ANALYSIS_TTL_SECONDS = 7 * 24 * 60 * 60
 
 
 def verify_signature(body, signature, secret):
@@ -79,8 +83,8 @@ def _comment(result, repository, number, title, analysis_id, token):
         return created.get('html_url')
     except Exception as error:
         if isinstance(error, GitHubApiError):
-            logger.warning('github_pr_comment_failed repo=%s number=%s stage=%s status=%s request_id=%s message=%s',
-                           repository, number, error.stage, error.status, error.request_id, error.message)
+            logger.warning('github_pr_comment_failed repo=%s number=%s stage=%s status=%s request_id=%s',
+                           repository, number, error.stage, error.status, error.request_id)
         else:
             logger.warning('github_pr_comment_failed repo=%s number=%s stage=comment status=unknown request_id=unknown type=%s',
                            repository, number, type(error).__name__)
@@ -94,7 +98,14 @@ def _run(analysis_id, repository, number, title, base_sha, head_sha, installatio
             record = db.get(PullRequestAnalysis, analysis_id)
             if not record or (record.state == 'completed' and record.comment_url):
                 return
-            record.state, record.updated = 'running', time.time()
+            now = time.time()
+            if not record.expires:
+                record.expires = now + PR_ANALYSIS_TTL_SECONDS
+            if now >= record.expires or record.attempts >= MAX_PR_ATTEMPTS:
+                record.state, record.error, record.updated = 'expired', 'Analysis retry window expired.', now
+                db.commit()
+                return
+            record.state, record.attempts, record.updated = 'running', record.attempts + 1, now
             db.commit()
         if not token:
             raise RuntimeError('GitHub App installation credentials are not configured.')
@@ -108,14 +119,19 @@ def _run(analysis_id, repository, number, title, base_sha, head_sha, installatio
             record = db.get(PullRequestAnalysis, analysis_id)
             if record:
                 record.state, record.result, record.summary = 'completed', json.dumps(result), summary
-                record.comment_url, record.updated = comment_url, time.time()
+                record.comment_url, record.next_retry, record.updated = comment_url, time.time() + PR_RETRY_COOLDOWN_SECONDS, time.time()
                 db.commit()
     except Exception as error:
         logger.warning('github_pr_analysis_failed repo=%s number=%s type=%s', repository, number, type(error).__name__)
         with session() as db:
             record = db.get(PullRequestAnalysis, analysis_id)
             if record:
-                record.state, record.error, record.updated = 'failed', str(error)[:400], time.time()
+                now = time.time()
+                expired = record.expires and now >= record.expires
+                record.state = 'expired' if expired or record.attempts >= MAX_PR_ATTEMPTS else 'failed'
+                record.error = ('Analysis retry window expired.' if record.state == 'expired' else
+                                f'{type(error).__name__} during PR analysis.')
+                record.next_retry, record.updated = now + PR_RETRY_COOLDOWN_SECONDS, now
                 db.commit()
 
 
@@ -151,23 +167,39 @@ def receive(delivery_id, event, payload):
             PullRequestAnalysis.repository_full_name == full_name,
             PullRequestAnalysis.number == number, PullRequestAnalysis.head_sha == head_sha))
         if record:
+            now = time.time()
+            if not record.expires:
+                record.expires = now + PR_ANALYSIS_TTL_SECONDS
             db.commit()
-            retryable = record.state in {'queued', 'failed', 'completed'} and not record.comment_url
-            stale = record.state == 'running' and not record.comment_url and time.time() - record.updated >= STALE_RETRY_SECONDS
+            retryable = (record.state in {'queued', 'failed', 'completed'} and not record.comment_url and
+                         record.attempts < MAX_PR_ATTEMPTS and now >= record.next_retry and now < record.expires)
+            stale = (record.state == 'running' and not record.comment_url and
+                     now - record.updated >= STALE_RETRY_SECONDS and record.attempts < MAX_PR_ATTEMPTS and now < record.expires)
             if retryable or stale:
                 if stale:
                     record.state = 'failed'
                     record.error = 'Previous analysis worker attempt expired before comment publication.'
                     record.updated = time.time()
                     db.commit()
-                logger.info('github_pr_retry_scheduled repo=%s number=%s state=%s stale=%s',
-                            full_name, number, record.state, stale)
-                pool.submit(_run, record.id, full_name, number, record.title, base_sha, head_sha,
-                            (repository.get('installation') or {}).get('id') or payload.get('installation', {}).get('id'))
+                pending = db.scalar(select(func.count()).select_from(PullRequestAnalysis).where(
+                    PullRequestAnalysis.state.in_(['queued', 'running'])))
+                if pending < PR_QUEUE_LIMIT:
+                    logger.info('github_pr_retry_scheduled repo=%s number=%s state=%s stale=%s',
+                                full_name, number, record.state, stale)
+                    pool.submit(_run, record.id, full_name, number, record.title, base_sha, head_sha,
+                                (repository.get('installation') or {}).get('id') or payload.get('installation', {}).get('id'))
+                else:
+                    record.next_retry = now + PR_RETRY_COOLDOWN_SECONDS
+                    db.commit()
             return {'accepted': True, 'duplicate': True, 'analysis_id': record.id}
+        pending = db.scalar(select(func.count()).select_from(PullRequestAnalysis).where(
+            PullRequestAnalysis.state.in_(['queued', 'running'])))
+        now = time.time()
         record = PullRequestAnalysis(project_id=project.id, repository_full_name=full_name, number=number,
                                      title=str(pull.get('title') or '')[:300], action=action,
-                                     base_sha=base_sha, head_sha=head_sha)
+                                     base_sha=base_sha, head_sha=head_sha,
+                                     expires=now + PR_ANALYSIS_TTL_SECONDS,
+                                     next_retry=now if pending < PR_QUEUE_LIMIT else now + PR_RETRY_COOLDOWN_SECONDS)
         db.add(record)
         try:
             db.flush()
@@ -179,6 +211,7 @@ def receive(delivery_id, event, payload):
             return {'accepted': True, 'duplicate': True, 'analysis_id': existing.id if existing else None}
         analysis_id = record.id
         db.commit()
-    pool.submit(_run, analysis_id, full_name, number, str(pull.get('title') or ''), base_sha, head_sha,
-                (repository.get('installation') or {}).get('id') or payload.get('installation', {}).get('id'))
+    if pending < PR_QUEUE_LIMIT:
+        pool.submit(_run, analysis_id, full_name, number, str(pull.get('title') or ''), base_sha, head_sha,
+                    (repository.get('installation') or {}).get('id') or payload.get('installation', {}).get('id'))
     return {'accepted': True, 'analysis_id': analysis_id}

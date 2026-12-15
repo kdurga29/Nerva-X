@@ -7,6 +7,7 @@ declare module 'next-auth' {
       id: string;
       provider?: string;
       emailVerified?: boolean;
+      emailVerifiedSource?: string;
     } & DefaultSession['user'];
   }
 }
@@ -16,5 +17,6 @@ declare module 'next-auth/jwt' {
     authProvider?: string;
     authSubject?: string;
     emailVerified?: boolean;
+    emailVerifiedSource?: string;
   }
 }

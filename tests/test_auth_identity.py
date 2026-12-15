@@ -20,7 +20,7 @@ def test_auth_links_existing_account_only_with_verified_email(identity_db):
         db.add(existing)
         db.commit()
         existing_id = existing.id
-    linked = security._authjs_user({'sub': 'google-verified', 'provider': 'google', 'email': 'owner@example.test', 'email_verified': True})
+    linked = security._authjs_user({'sub': 'google-verified', 'provider': 'google', 'email': 'owner@example.test', 'email_verified': True, 'email_verified_source': 'google_profile'})
     assert linked.id == existing_id
     with storage.session() as db:
         identity = db.scalar(select(storage.OAuthIdentity).where(storage.OAuthIdentity.subject == 'google-verified'))

@@ -332,17 +332,39 @@ def store_snapshot(project_id: str, data: SnapshotInput, user=Depends(current_us
             raise HTTPException(409,'Source storage quota reached. Delete an unused project before importing more source.')
         if db.scalar(select(func.count()).select_from(Snapshot).where(Snapshot.project_id == project_id)) >= 20:
             raise HTTPException(409, 'Snapshot retention limit reached (20).')
+        if any((data.repository_full_name, data.repository_ref, data.repository_sha)) and not data.repository_url:
+            raise HTTPException(400, 'Repository metadata must come from a verified GitHub import.')
         repository_url = data.repository_url.strip().rstrip('/') if data.repository_url else None
+        repository_full_name = data.repository_full_name
+        repository_ref = data.repository_ref
+        repository_sha = data.repository_sha
         if repository_url:
+            from codepulse.integrations import github_identity, GitHubRateLimitError, GitHubTemporaryError
+            try:
+                identity = github_identity(repository_url, repository_ref, verify=True)
+            except GitHubRateLimitError as error:
+                raise HTTPException(429, str(error)) from None
+            except GitHubTemporaryError as error:
+                raise HTTPException(503, str(error)) from None
+            except ValueError as error:
+                raise HTTPException(400, str(error)) from None
+            if repository_full_name and repository_full_name != identity['full_name']:
+                raise HTTPException(400, 'Repository identity does not match the verified GitHub repository.')
+            repository_url = identity['url']
+            repository_full_name = identity['full_name']
+            repository_ref = identity['ref']
+            # The commit label is retained for display/history; repository
+            # identity and ref are always replaced with API-derived values.
+            repository_sha = data.repository_sha
             known = set(db.scalars(select(Snapshot.repository_url).where(
                 Snapshot.project_id == project_id, Snapshot.repository_url.is_not(None))))
             if known and repository_url not in known:
                 raise HTTPException(409, 'This project already contains a different repository. Create a separate project to prevent snapshot mixing.')
         snapshot = Snapshot(project_id=project_id, label=data.label, files=stored_files,
                             repository_url=repository_url,
-                            repository_full_name=data.repository_full_name,
-                            repository_ref=data.repository_ref,
-                            repository_sha=data.repository_sha)
+                            repository_full_name=repository_full_name,
+                            repository_ref=repository_ref,
+                            repository_sha=repository_sha)
         db.add(snapshot)
         db.commit()
         return {'id': snapshot.id, 'label': snapshot.label, 'created': snapshot.created, 'symbols': sorted(symbols), 'warnings': warnings, 'unresolved': unresolved,

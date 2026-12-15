@@ -19,7 +19,7 @@ def test_authjs_handoff_token_requires_signed_runtime_contract(monkeypatch):
     now = int(time.time())
     token = jwt.encode({
         'sub': 'google-sub', 'provider': 'google', 'email': 'owner@example.test',
-        'email_verified': True, 'iss': 'codepulse-frontend', 'aud': 'codepulse-api',
+        'email_verified': True, 'email_verified_source': 'google_profile', 'iss': 'codepulse-frontend', 'aud': 'codepulse-api',
         'iat': now, 'exp': now + 300,
     }, secret, algorithm='HS256')
     assert security._authjs_claims(token)['provider'] == 'google'
@@ -36,7 +36,7 @@ def test_oauth_email_matching_is_case_insensitive_and_normalized(tmp_path, monke
             db.add(existing)
             db.commit()
             existing_id = existing.id
-        linked = security._authjs_user({'sub': 'google-sub', 'provider': 'google', 'email': ' Owner@Example.Test ', 'email_verified': True})
+        linked = security._authjs_user({'sub': 'google-sub', 'provider': 'google', 'email': ' Owner@Example.Test ', 'email_verified': True, 'email_verified_source': 'google_profile'})
         assert linked.id == existing_id
     finally:
         storage.database()[0].dispose()

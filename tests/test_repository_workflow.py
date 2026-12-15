@@ -19,7 +19,10 @@ def client(tmp_path, monkeypatch):
     storage.database.cache_clear()
 
 
-def test_project_detail_exposes_tracked_repository_metadata(client):
+def test_project_detail_exposes_tracked_repository_metadata(client, monkeypatch):
+    monkeypatch.setattr('codepulse.integrations.github_identity', lambda url, ref=None, verify=False: {
+        'url': 'https://github.com/acme/demo', 'full_name': 'acme/demo', 'ref': ref or 'main',
+        'default_branch': 'main', 'repository_id': '1'})
     sign_in(client, 'sync@example.com')
     project = client.post('/api/projects', json={'name': 'Sync project'}).json()['id']
     response = client.post(f'/api/projects/{project}/snapshots', json={
@@ -34,6 +37,16 @@ def test_project_detail_exposes_tracked_repository_metadata(client):
     assert tracked['repository_ref'] == 'main'
     assert tracked['repository_sha'] == 'abc123'
     assert tracked['created']
+
+
+def test_snapshot_cannot_claim_repository_metadata_without_verified_import(client):
+    sign_in(client, 'zip@example.test')
+    project = client.post('/api/projects', json={'name': 'ZIP project'}).json()['id']
+    response = client.post(f'/api/projects/{project}/snapshots', json={
+        'label': 'untrusted ZIP', 'files': {'app.py': 'def run(): return 1'},
+        'repository_full_name': 'someone/else', 'repository_ref': 'main'})
+    assert response.status_code == 400
+    assert 'verified GitHub import' in response.json()['detail']
 
 
 def test_production_frontend_origin_is_allowed_but_unknown_origin_is_rejected(client, monkeypatch):

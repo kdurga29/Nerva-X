@@ -99,13 +99,9 @@ def fetch(url,limit,token=None):
     try:
         return read(req)
     except HTTPError as error:
-        try:
-            body = re.sub(r'\s+', ' ', error.read(1024).decode('utf-8', 'replace'))[:240]
-        except Exception:
-            body = '<unavailable>'
-        logger.warning('github_upstream_failure stage=%s status=%s exception=%s destination_host=%s authenticated=%s body=%s',
+        logger.warning('github_upstream_failure stage=%s status=%s exception=%s destination_host=%s authenticated=%s',
                        stage, error.code, type(error).__name__, urllib.parse.urlsplit(error.geturl()).hostname,
-                       bool(headers.get('Authorization')), body)
+                       bool(headers.get('Authorization')))
         if error.code == 404:
             raise ValueError('GitHub repository was not found or is private.') from None
         if error.code == 401:
@@ -118,13 +114,9 @@ def fetch(url,limit,token=None):
                     logger.info('github_public_fallback stage=%s reason=credential_rejected', stage)
                     return read(urllib.request.Request(url, headers=anonymous))
                 except HTTPError as fallback:
-                    try:
-                        fallback_body = re.sub(r'\s+', ' ', fallback.read(1024).decode('utf-8', 'replace'))[:240]
-                    except Exception:
-                        fallback_body = '<unavailable>'
-                    logger.warning('github_upstream_failure stage=%s status=%s exception=%s destination_host=%s authenticated=false body=%s',
+                    logger.warning('github_upstream_failure stage=%s status=%s exception=%s destination_host=%s authenticated=false',
                                    stage, fallback.code, type(fallback).__name__,
-                                   urllib.parse.urlsplit(fallback.geturl()).hostname, fallback_body)
+                                   urllib.parse.urlsplit(fallback.geturl()).hostname)
             raise ValueError('GitHub backend credential was rejected. Remove it for public imports or replace it with a valid token.') from None
         if error.code in {403, 429}:
             reset=error.headers.get('X-RateLimit-Reset','unknown')
@@ -234,11 +226,15 @@ def github_api_json(url, method='GET', token=None, payload=None, limit=2_000_000
         raise GitHubApiError(error.code, str(message or 'GitHub rejected the request.')[:240], request_id, stage) from None
 
 
-def github_identity(url, ref=None):
+def github_identity(url, ref=None, verify=False):
     p=urllib.parse.urlsplit(url)
+    if p.scheme != 'https' or p.netloc != 'github.com' or p.query or p.fragment:
+        raise ValueError('Use a public https://github.com/owner/repository URL.')
     parts=p.path.strip('/').removesuffix('.git').split('/')
+    if len(parts) != 2 or not all(re.fullmatch(r'[A-Za-z0-9_.-]{1,100}', item) and item not in {'.', '..'} for item in parts):
+        raise ValueError('Invalid repository URL.')
     owner,repo=parts
-    if ref and valid_github_ref(ref) and not _github_token():
+    if ref and valid_github_ref(ref) and not _github_token() and not verify:
         return {'url':f'https://github.com/{owner}/{repo}', 'full_name':f'{owner}/{repo}',
                 'ref':ref, 'default_branch':None, 'repository_id':None}
     metadata=github_metadata(owner,repo)

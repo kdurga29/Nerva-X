@@ -3,7 +3,7 @@ services:
     name: codepulse-api
     runtime: python
     plan: free
-    buildCommand: pip install -r requirements.txt && python scripts/verify_render_env.py && python scripts/render_migrate.py
+    buildCommand: pip install -r requirements.lock && python scripts/verify_render_env.py && python scripts/render_migrate.py
     startCommand: python run.py --profile standard --with-worker --port $PORT
     healthCheckPath: /api/ready
     envVars:

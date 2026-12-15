@@ -172,7 +172,7 @@ def ready():
         with session() as db:
             db.execute(text('SELECT 1'))
             versions=set(db.execute(text('SELECT version FROM schema_version')).scalars())
-            if not {1,2,3,4,5,6,7,8,9,10}<=versions:
+            if not {1,2,3,4,5,6,7,8,9,10,11}<=versions:
                 logger.warning('readiness_failed dependency=database reason=migrations_missing')
                 raise HTTPException(503,'Database readiness failed: migrations are required.')
     except HTTPException:
@@ -282,9 +282,9 @@ def github_import(data: GitHubImport, request: Request):
         logger.warning('github_import_timeout request_id=%s',
                        getattr(request.state, 'request_id', 'unknown'))
         raise HTTPException(504, str(error)) from None
-    except Exception:
-        logger.exception('github_import_failed request_id=%s',
-                         getattr(request.state, 'request_id', 'unknown'))
+    except Exception as error:
+        logger.warning('github_import_failed request_id=%s category=%s',
+                       getattr(request.state, 'request_id', 'unknown'), type(error).__name__)
         raise HTTPException(502, 'GitHub returned an unexpected response. Retry later or use a filtered ZIP import.') from None
 
 

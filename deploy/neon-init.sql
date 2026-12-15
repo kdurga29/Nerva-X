@@ -17,7 +17,7 @@ GRANT CREATE, USAGE ON SCHEMA public TO codepulse_migrate;
 GRANT USAGE ON SCHEMA public TO codepulse_app;
 SELECT format('REVOKE ALL ON DATABASE %I FROM PUBLIC', current_database())\gexec
 SELECT format('GRANT CONNECT ON DATABASE %I TO codepulse_migrate, codepulse_app', current_database())\gexec
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO codepulse_app;
-GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO codepulse_app;
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM codepulse_app;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM codepulse_app;
 -- Default privileges are applied by scripts/render_migrate.py while connected
 -- as codepulse_migrate; Neon owners cannot SET ROLE to a newly-created role.

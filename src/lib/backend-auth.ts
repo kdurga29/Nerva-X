@@ -11,6 +11,7 @@ export async function createBackendToken(session: Session | null) {
   return new SignJWT({
     email: user.email,
     email_verified: user.emailVerified === true,
+    email_verified_source: user.emailVerifiedSource,
     provider: user.provider,
   })
     .setProtectedHeader({alg: 'HS256', typ: 'JWT'})

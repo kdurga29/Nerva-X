@@ -103,7 +103,8 @@ def _authjs_user(claims, request_id='unknown'):
     subject = claims['sub']
     email = claims.get('email')
     email = email.strip().casefold() if isinstance(email, str) and '@' in email else None
-    verified = claims.get('email_verified') is True
+    verified = (claims.get('email_verified') is True and
+                claims.get('email_verified_source') in {'google_profile', 'github_api'})
     with session() as db:
         identity = db.scalar(select(OAuthIdentity).where(
             OAuthIdentity.provider == provider, OAuthIdentity.subject == subject))

@@ -14,6 +14,13 @@ Base = declarative_base()
 # account-recovery/identity data intentionally omits UPDATE and schema_version
 # is read-only at runtime.
 RUNTIME_TABLE_PRIVILEGES = {
+    'users': ('SELECT', 'INSERT', 'UPDATE'),
+    'sessions': ('SELECT', 'INSERT', 'DELETE'),
+    'projects': ('SELECT', 'INSERT', 'UPDATE', 'DELETE'),
+    'snapshots': ('SELECT', 'INSERT'),
+    'jobs': ('SELECT', 'INSERT', 'UPDATE'),
+    'patches': ('SELECT', 'INSERT', 'UPDATE'),
+    'work_items': ('SELECT', 'INSERT', 'UPDATE'),
     'recovery_codes': ('SELECT', 'INSERT', 'DELETE'),
     'oauth_identities': ('SELECT', 'INSERT', 'DELETE'),
     'schema_version': ('SELECT',),
@@ -273,6 +280,9 @@ class PullRequestAnalysis(Base):
     result = Column(Text)
     comment_url = Column(String(500))
     error = Column(Text)
+    attempts = Column(Integer, nullable=False, default=0)
+    next_retry = Column(Float, nullable=False, default=0)
+    expires = Column(Float, nullable=False, default=0)
     created = Column(Float, nullable=False, default=time.time)
     updated = Column(Float, nullable=False, default=time.time)
 
@@ -361,6 +371,14 @@ def migrate():
             SandboxCreditAccount.__table__.create(connection, checkfirst=True)
             SandboxCreditLedger.__table__.create(connection, checkfirst=True)
             connection.execute(SchemaVersion.__table__.insert().values(version=10))
+        if 11 not in versions:
+            existing_columns = {column['name'] for column in inspect(connection).get_columns('pull_request_analyses')}
+            for name, ddl in (('attempts', 'INTEGER NOT NULL DEFAULT 0'),
+                              ('next_retry', 'FLOAT NOT NULL DEFAULT 0'),
+                              ('expires', 'FLOAT NOT NULL DEFAULT 0')):
+                if name not in existing_columns:
+                    connection.execute(text(f'ALTER TABLE pull_request_analyses ADD COLUMN {name} {ddl}'))
+            connection.execute(SchemaVersion.__table__.insert().values(version=11))
         if engine.dialect.name == 'postgresql':
             _ensure_runtime_privileges(connection)
 
@@ -385,15 +403,15 @@ def _ensure_runtime_privileges(connection):
     inspector = inspect(connection)
     for table in inspector.get_table_names(schema=schema):
         qualified_table = preparer.quote(table)
-        privileges = RUNTIME_TABLE_PRIVILEGES.get(
-            table, ('SELECT', 'INSERT', 'UPDATE', 'DELETE'))
+        privileges = RUNTIME_TABLE_PRIVILEGES.get(table, ())
         grants = ', '.join(privileges)
         connection.exec_driver_sql(
             f'REVOKE ALL PRIVILEGES ON TABLE {qualified_schema}.{qualified_table} FROM codepulse_app'
         )
-        connection.exec_driver_sql(
-            f'GRANT {grants} ON TABLE {qualified_schema}.{qualified_table} TO codepulse_app'
-        )
+        if grants:
+            connection.exec_driver_sql(
+                f'GRANT {grants} ON TABLE {qualified_schema}.{qualified_table} TO codepulse_app'
+            )
     sequence_names = connection.execute(text(
         'SELECT sequence_name FROM information_schema.sequences '
         'WHERE sequence_schema=:schema'
@@ -407,7 +425,7 @@ def _ensure_runtime_privileges(connection):
     # migration principal in this schema; it does not give the app role DDL.
     connection.exec_driver_sql(
         f'ALTER DEFAULT PRIVILEGES IN SCHEMA {qualified_schema} '
-        'GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO codepulse_app'
+        'REVOKE ALL ON TABLES FROM codepulse_app'
     )
     connection.exec_driver_sql(
         f'ALTER DEFAULT PRIVILEGES IN SCHEMA {qualified_schema} '
