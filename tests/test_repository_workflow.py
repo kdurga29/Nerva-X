@@ -34,3 +34,11 @@ def test_project_detail_exposes_tracked_repository_metadata(client):
     assert tracked['repository_ref'] == 'main'
     assert tracked['repository_sha'] == 'abc123'
     assert tracked['created']
+
+
+def test_production_frontend_origin_is_allowed_but_unknown_origin_is_rejected(client, monkeypatch):
+    monkeypatch.setenv('CODEPULSE_ALLOWED_ORIGINS', 'https://nerva-x.onrender.com')
+    allowed = client.post('/api/projects', json={'name': 'origin-check'}, headers={'origin': 'https://nerva-x.onrender.com'})
+    rejected = client.post('/api/projects', json={'name': 'origin-check'}, headers={'origin': 'https://untrusted.example'})
+    assert allowed.status_code == 401
+    assert rejected.status_code == 403

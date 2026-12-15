@@ -12,6 +12,11 @@ async function proxy(request: Request, context: {params: Promise<{path: string[]
   headers.delete('content-length');
   headers.delete('authorization');
   headers.delete('cookie');
+  // This is a same-origin, server-side proxy request. Do not forward the
+  // browser's Origin/Referer to the backend as if it were a direct API call;
+  // direct backend requests remain protected by its origin allowlist.
+  headers.delete('origin');
+  headers.delete('referer');
 
   const accessToken = await createBackendToken(await getAuthSession());
   if (accessToken) headers.set('authorization', 'Bearer ' + accessToken);

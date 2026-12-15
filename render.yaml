@@ -21,7 +21,7 @@ services:
           name: codepulse-redis
           property: connectionString
       - key: CODEPULSE_ALLOWED_ORIGINS
-        sync: false
+        value: https://nerva-x.onrender.com,https://codepulse-frontend-mi5y.onrender.com
       - key: CODEPULSE_JOB_BACKEND
         value: redis
       - key: CODEPULSE_MAX_ACTIVE_WORKERS
