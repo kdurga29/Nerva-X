@@ -14,6 +14,6 @@ export function Footer() {
       <div><strong>Company</strong><Link href="/about">About</Link><Link href="/contact">Contact</Link></div>
       <div><strong>Legal</strong>{legal.map(([href, label]) => <Link href={href} key={href}>{label}</Link>)}</div>
     </nav>
-    <div className="site-footer-bottom"><span>© {new Date().getFullYear()} Nerva X</span><span>Owner business details are pending confirmation.</span></div>
+    <div className="site-footer-bottom"><span>© {new Date().getFullYear()} Nerva X</span><span>Operated by Durga Devi K in India.</span></div>
   </footer>;
 }

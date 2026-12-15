@@ -1,6 +1,6 @@
-import type {Metadata} from 'next';
 import {LegalPage, PolicySection} from '@/components/legal-page';
-export const metadata:Metadata={title:'Cookie Policy',description:'Cookie and local-storage disclosures for Nerva X.'};
+import {pageMetadata} from '@/lib/seo';
+export const metadata=pageMetadata('Cookie Policy | Nerva X','Cookie, authentication-session and local-storage disclosures for Nerva X.','/cookies');
 export default function Cookies(){return <LegalPage eyebrow="Nerva X / Cookies" title={<>Small browser signals, <em>limited purpose.</em></>} intro="Nerva X uses browser storage needed for authentication, security and presentation preferences.">
  <PolicySection title="Authentication cookies"><p>Auth.js and the backend use session and security cookies to maintain a signed-in session and protect state-changing requests. Production cookies are configured for secure delivery and restrictive same-site behavior. These cookies are necessary for authenticated workspace features.</p></PolicySection>
  <PolicySection title="Preference storage"><p>The theme preference may be stored in browser local storage so light or dark mode persists between visits. It is not used to identify you for advertising.</p></PolicySection>

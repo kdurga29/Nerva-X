@@ -1,6 +1,6 @@
-import type {Metadata} from 'next';
 import {LegalPage, PolicySection} from '@/components/legal-page';
-export const metadata:Metadata={title:'Terms and Conditions',description:'Terms for using the Nerva X code analysis workspace.'};
+import {pageMetadata} from '@/lib/seo';
+export const metadata=pageMetadata('Terms and Conditions | Nerva X','Terms for using the Nerva X AI code impact analysis and repository review workspace.','/terms');
 export default function Terms(){return <LegalPage eyebrow="Nerva X / Terms" title={<>A focused workspace for <em>careful review.</em></>} intro="These terms explain the current service boundaries. They do not create business details or guarantees that the operator has not supplied.">
  <PolicySection title="Using Nerva X"><p>Nerva X provides source analysis, dependency views, regression recommendations, reports and optional AI-assisted explanations or patch proposals. You are responsible for the repositories and content you submit and for ensuring that you are authorized to process them.</p><p>Do not submit secrets, credentials, private material without authorization, or content that you are not permitted to process. Imported code is not executed on the application host.</p></PolicySection>
  <PolicySection title="Results and limitations"><p>Static analysis can miss dynamic behavior. AI output can be incomplete or incorrect and is not a substitute for review, testing, security assessment or professional advice. A proposed patch is not represented as correct unless the product explicitly reports the required verification status.</p></PolicySection>

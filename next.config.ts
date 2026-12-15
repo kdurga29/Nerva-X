@@ -10,7 +10,7 @@ const config: NextConfig = {
       {key:'Referrer-Policy', value:'same-origin'},
       {key:'X-Frame-Options', value:'DENY'},
       {key:'Permissions-Policy', value:'camera=(), microphone=(), geolocation=()'}
-    ]}];
+    ]},{source:'/api/:path*',headers:[{key:'X-Robots-Tag',value:'noindex, nofollow, noarchive'}]}];
   }
 };
 export default config;

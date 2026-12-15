@@ -10,8 +10,9 @@ export function proxy(request:NextRequest){
  headers.set('x-nonce',nonce);headers.set('Content-Security-Policy',policy);
  const response=NextResponse.next({request:{headers}});
  response.headers.set('Content-Security-Policy',policy);
- response.headers.set('Cache-Control','private, no-store');
+ const privatePath=request.nextUrl.pathname.startsWith('/workspace')||request.nextUrl.pathname.startsWith('/profile')||request.nextUrl.pathname.startsWith('/login')||request.nextUrl.pathname.startsWith('/register');
+ response.headers.set('Cache-Control',privatePath?'private, no-store':'public, max-age=300, s-maxage=600, stale-while-revalidate=86400');
  if(process.env.CODEPULSE_ENV==='production')response.headers.set('Strict-Transport-Security','max-age=31536000');
  return response;
 }
-export const config={matcher:['/((?!api|_next/static|_next/image|favicon.ico).*)']};
+export const config={matcher:['/((?!api|_next/static|_next/image|favicon.ico|icon.svg|robots.txt|sitemap.xml|opengraph-image).*)']};

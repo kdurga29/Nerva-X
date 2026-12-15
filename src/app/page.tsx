@@ -1,6 +1,8 @@
 ﻿import Link from 'next/link';
 import {ArrowUpRight,GitCompareArrows,Network,ScanSearch,ShieldCheck,Check,FileSearch,Waypoints} from 'lucide-react';
 import {Hero} from '@/components/hero';
+import {pageMetadata} from '@/lib/seo';
+export const metadata=pageMetadata('AI Code Impact Analysis | Nerva X','Trace code changes through dependencies, source evidence and regression tests with Nerva X AI code impact analysis.','/');
 export default function Home(){return <>
  <Hero/>
  <section className="section container change-section">

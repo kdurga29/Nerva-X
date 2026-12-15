@@ -1,6 +1,8 @@
 import {getAuthSession} from '@/auth';
 import {redirect} from 'next/navigation';
 import {ProfilePhotoEditor} from '@/components/profile-photo-editor';
+import {pageMetadata} from '@/lib/seo';
+export const metadata=pageMetadata('Account Profile | Nerva X','Private Nerva X account profile and authentication settings.','/profile',true);
 
 export default async function ProfilePage() {
   const auth = await getAuthSession();

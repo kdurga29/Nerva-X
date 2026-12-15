@@ -93,6 +93,12 @@ services:
         sync: false
       - key: NEXT_PUBLIC_GITHUB_APP_INSTALL_URL
         sync: false
+      - key: NEXT_PUBLIC_SITE_URL
+        value: https://nerva-x.onrender.com
+      - key: GOOGLE_SITE_VERIFICATION
+        sync: false
+      - key: BING_SITE_VERIFICATION
+        sync: false
 
   - type: keyvalue
     name: codepulse-redis

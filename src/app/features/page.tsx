@@ -1,5 +1,7 @@
 import Link from 'next/link';
 import {ArrowUpRight,GitCompareArrows,Network,ScanSearch,FlaskConical,GitPullRequest,ShieldCheck} from 'lucide-react';
+import {pageMetadata} from '@/lib/seo';
+export const metadata=pageMetadata('Code Change Impact Analysis Features | Nerva X','Explore dependency visualization, breaking change detection, GitHub pull request analysis and regression test recommendations.','/features');
 export default function Features(){return <div className="container section features-page"><div className="page-intro"><p className="product-category">Inside Nerva X</p><h1>Understand the change.<br/><em>Inspect the evidence.</em></h1><p className="lead">One workspace connects source analysis, dependency exploration and regression review. Every result keeps its limitations in view.</p></div>
  <div className="feature-index">{[
   {Icon:GitCompareArrows,title:'Snapshot comparison',body:'Compare public GitHub branches, commits or uploaded ZIP snapshots. See added, modified and removed functions alongside module-level changes.',example:['Baseline snapshot','Changed snapshot','Detected changes']},

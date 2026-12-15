@@ -5,8 +5,10 @@ import {AuthSessionProvider} from '@/components/auth-session';
 import './globals.css';
 import './redesign.css';
 import {headers} from 'next/headers';
-export const metadata:Metadata={title:{default:'Nerva X — Understand what your code touches',template:'%s · Nerva X'},description:'Trace code changes through real dependencies, review source evidence and verify regression tests.'};
+import {StructuredData} from '@/components/structured-data';
+import {SITE_NAME,SITE_URL,siteVerification} from '@/lib/seo';
+export const metadata:Metadata={metadataBase:new URL(SITE_URL),title:{default:'Nerva X — AI Code Impact Analysis',template:'%s · Nerva X'},description:'AI code impact analysis with dependency visualization, breaking change detection and regression test recommendations.',alternates:{canonical:'/'},openGraph:{title:'Nerva X — AI Code Impact Analysis',description:'Trace code changes through dependencies, source evidence and regression tests.',url:SITE_URL,siteName:SITE_NAME,type:'website',locale:'en_IN',images:[{url:'/opengraph-image',width:1200,height:630,alt:'Nerva X — AI code impact analysis with source evidence'}]},twitter:{card:'summary_large_image',title:'Nerva X — AI Code Impact Analysis',description:'Trace code changes through dependencies, source evidence and regression tests.',images:['/opengraph-image']},verification:siteVerification};
 export default async function Layout({children}:{children:React.ReactNode}){
  await headers(); // Per-request rendering is required for nonced hydration scripts.
- return <html lang="en" data-scroll-behavior="smooth"><body><AuthSessionProvider><a className="skip" href="#main">Skip to content</a><Header/><main id="main">{children}</main><Footer/></AuthSessionProvider></body></html>;
+ return <html lang="en" data-scroll-behavior="smooth"><body><AuthSessionProvider><a className="skip" href="#main">Skip to content</a><Header/><main id="main"><StructuredData/>{children}</main><Footer/></AuthSessionProvider></body></html>;
 }

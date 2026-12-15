@@ -1,6 +1,6 @@
-import type {Metadata} from 'next';
 import {LegalPage, PolicySection} from '@/components/legal-page';
-export const metadata:Metadata={title:'Refund and Cancellation Policy',description:'Current Nerva X payment, cancellation and sandbox disclosure.'};
+import {pageMetadata} from '@/lib/seo';
+export const metadata=pageMetadata('Refund and Cancellation Policy | Nerva X','Nerva X payment, cancellation, Cashfree sandbox and credit allocation disclosures.','/refund-cancellation');
 export default function RefundCancellation(){return <LegalPage eyebrow="Nerva X / Payments" title={<>Payment terms, kept <em>explicit.</em></>} intro="Nerva X currently keeps live payments disabled. This page describes the safeguards around the available Cashfree Sandbox flow.">
  <PolicySection title="Current payment status"><p>Cashfree payments are disabled by default and the current deployment does not enable live charges. Sandbox checkout is restricted server-side to explicitly allowlisted test accounts. Sandbox transactions are not real charges and do not create production AI credits.</p></PolicySection>
  <PolicySection title="One-time purchases"><p>If a payment mode is enabled for an approved test, plans are one-time credit purchases. There is no automatic renewal or recurring billing. Nerva X verifies the server-side plan, amount, currency, order ownership, signed webhook and captured payment state before allocating isolated credits.</p></PolicySection>
