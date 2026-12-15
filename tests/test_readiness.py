@@ -17,7 +17,7 @@ def test_readiness_identifies_missing_worker_heartbeat(monkeypatch):
 
         def execute(self, _query):
             self.calls += 1
-            return SimpleNamespace(scalars=lambda: {1, 2, 3, 4, 5, 6, 7})
+            return SimpleNamespace(scalars=lambda: {1, 2, 3, 4, 5, 6, 7, 8})
 
     @contextmanager
     def database():

@@ -19,7 +19,9 @@ class CreditLimitExceeded(RuntimeError):
     pass
 
 
-PLAN_DEFAULTS = {'free': 1000, 'pro': 10000, 'premium': 50000}
+# Keep the historical premium plan readable for existing accounts; Stage 5
+# only exposes Free, Starter and Pro for new purchases.
+PLAN_DEFAULTS = {'free': 5, 'starter': 300, 'pro': 1000, 'premium': 50000}
 
 
 def _periods(now=None):
@@ -52,7 +54,10 @@ def plan_credits(plan):
 
 
 def plan_daily_limit(plan):
-    return _env_int('CODEPULSE_PLAN_' + plan.upper() + '_DAILY_CREDITS', max(1, plan_credits(plan) // 30))
+    # Free is a daily allowance; paid plans are finite credit packs unless an
+    # operator explicitly configures a lower daily cap.
+    default = 5 if plan == 'free' else plan_credits(plan)
+    return _env_int('CODEPULSE_PLAN_' + plan.upper() + '_DAILY_CREDITS', default)
 
 
 def credit_quantum():
@@ -76,10 +81,11 @@ def _ensure_periods(account, daily, monthly):
     if account.monthly_period != monthly:
         account.monthly_period = monthly
         account.monthly_used = 0
-        account.credits_remaining = plan_credits(account.plan)
     if account.daily_period != daily:
         account.daily_period = daily
         account.daily_used = 0
+        if account.plan == 'free':
+            account.credits_remaining = max(account.credits_remaining, plan_credits('free'))
 
 
 def _insert_if_missing(db, model, values, conflict_column):

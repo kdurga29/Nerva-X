@@ -42,6 +42,83 @@ def usage(user=Depends(current_user)):
     return usage_snapshot(user.id)
 
 
+@router.get('/payments/plans')
+def payment_plans():
+    from codepulse.payments import plans
+    return plans()
+
+
+class PaymentOrderRequest(BaseModel):
+    plan: str = Field(pattern='^(starter|pro)$')
+    idempotency_key: str = Field(min_length=8, max_length=80, pattern='^[A-Za-z0-9_-]+$')
+
+
+@router.post('/payments/orders')
+def payment_order(data: PaymentOrderRequest, user=Depends(current_user)):
+    from codepulse.payments import create_order, PaymentError
+    try:
+        return create_order(user.id, data.plan, data.idempotency_key)
+    except PaymentError as error:
+        raise HTTPException(error.status, str(error)) from None
+    except Exception as error:
+        logger.error('payment_order_failed user=%s category=%s', user.id, type(error).__name__)
+        raise HTTPException(503, 'Payment order could not be created. Retry later.') from None
+
+
+class PaymentVerifyRequest(BaseModel):
+    razorpay_order_id: str = Field(min_length=8, max_length=80)
+    razorpay_payment_id: str = Field(min_length=8, max_length=80)
+    razorpay_signature: str = Field(min_length=32, max_length=128)
+
+
+@router.post('/payments/verify')
+def payment_verify(data: PaymentVerifyRequest, user=Depends(current_user)):
+    from codepulse.payments import verify_payment, PaymentError
+    try:
+        return verify_payment(user.id, data.razorpay_order_id, data.razorpay_payment_id, data.razorpay_signature)
+    except PaymentError as error:
+        raise HTTPException(error.status, str(error)) from None
+    except Exception as error:
+        logger.error('payment_verify_failed user=%s category=%s', user.id, type(error).__name__)
+        raise HTTPException(503, 'Payment verification could not be completed. Retry later.') from None
+
+
+class PaymentCancelRequest(BaseModel):
+    razorpay_order_id: str = Field(min_length=8, max_length=80)
+
+
+@router.post('/payments/cancel')
+def payment_cancel(data: PaymentCancelRequest, user=Depends(current_user)):
+    from codepulse.payments import cancel_order, PaymentError
+    try:
+        return cancel_order(user.id, data.razorpay_order_id)
+    except PaymentError as error:
+        raise HTTPException(error.status, str(error)) from None
+    except Exception as error:
+        logger.error('payment_cancel_failed user=%s category=%s', user.id, type(error).__name__)
+        raise HTTPException(503, 'Payment cancellation could not be recorded. Retry later.') from None
+
+
+@router.get('/payments/history')
+def payment_history(user=Depends(current_user)):
+    from codepulse.payments import history
+    return {'payments': history(user.id)}
+
+
+@router.post('/payments/webhook')
+async def payment_webhook(request: Request):
+    from codepulse.payments import handle_webhook, PaymentError
+    body = await request.body()
+    try:
+        return handle_webhook(body, request.headers.get('x-razorpay-signature'),
+                              request.headers.get('x-razorpay-event-id'))
+    except PaymentError as error:
+        raise HTTPException(error.status, str(error)) from None
+    except Exception as error:
+        logger.error('payment_webhook_failed category=%s', type(error).__name__)
+        raise HTTPException(503, 'Payment webhook could not be processed. Retry later.') from None
+
+
 @router.post('/github/webhook')
 async def github_webhook(request: Request):
     from codepulse.github_pr import receive, verify_signature

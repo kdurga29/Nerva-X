@@ -46,6 +46,16 @@ services:
         value: openai/gpt-oss-120b
       - key: GROQ_API_KEY
         sync: false
+      - key: CODEPULSE_RAZORPAY_ENABLED
+        value: "0"
+      - key: CODEPULSE_RAZORPAY_MODE
+        value: test
+      - key: RAZORPAY_KEY_ID
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false
+      - key: RAZORPAY_WEBHOOK_SECRET
+        sync: false
       - key: CODEPULSE_SANDBOX_VALIDATED
         value: "0"
       - key: CODEPULSE_SANDBOX_MODE

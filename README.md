@@ -152,7 +152,25 @@ Migration 6 adds `credit_accounts`, `ai_usage`, `credit_ledger`, and `ai_spendin
 $env:CODEPULSE_MIGRATION_DATABASE_URL='postgresql://...'; & .venv\Scripts\python.exe scripts\render_migrate.py
 ```
 
-The runtime role needs CRUD only on the credit tables (and no DDL); the migration role owns schema changes. Configure quota policy with `CODEPULSE_DEFAULT_PLAN`, `CODEPULSE_PLAN_FREE_CREDITS`, `CODEPULSE_PLAN_PRO_CREDITS`, `CODEPULSE_PLAN_PREMIUM_CREDITS`, matching `*_DAILY_CREDITS` variables, `CODEPULSE_CREDIT_TOKEN_QUANTUM`, and `CODEPULSE_GLOBAL_AI_SPEND_USD`. Optional cost-rate variables are `CODEPULSE_GROQ_INPUT_USD_PER_MILLION`, `CODEPULSE_GROQ_OUTPUT_USD_PER_MILLION`, and corresponding `CODEPULSE_OLLAMA_*` values. Defaults track quota safely without activating payments or paid APIs. Every authenticated request and bounded retry is recorded; failed and HTTP 429 requests release their reservation without consuming credits. The authenticated `/api/usage` endpoint powers the workspace usage dashboard.
+The runtime role needs CRUD only on the credit tables (and no DDL); the migration role owns schema changes. Configure quota policy with `CODEPULSE_DEFAULT_PLAN`, `CODEPULSE_PLAN_FREE_CREDITS`, `CODEPULSE_PLAN_STARTER_CREDITS`, `CODEPULSE_PLAN_PRO_CREDITS`, matching `*_DAILY_CREDITS` variables, `CODEPULSE_CREDIT_TOKEN_QUANTUM`, and `CODEPULSE_GLOBAL_AI_SPEND_USD`. Optional cost-rate variables are `CODEPULSE_GROQ_INPUT_USD_PER_MILLION`, `CODEPULSE_GROQ_OUTPUT_USD_PER_MILLION`, and corresponding `CODEPULSE_OLLAMA_*` values. Defaults track quota safely without activating payments or paid APIs. Every authenticated request and bounded retry is recorded; failed and HTTP 429 requests release their reservation without consuming credits. The authenticated `/api/usage` endpoint powers the workspace usage dashboard.
+
+## Razorpay Test Mode payments
+
+Stage 5 is disabled by default and never accepts live Razorpay credentials. Migration 8 adds `payment_orders` and `payment_webhook_events` without changing users, projects, snapshots, analysis history, balances, or existing ledger rows. Apply it with the existing migration role before enabling checkout:
+
+```powershell
+$env:CODEPULSE_MIGRATION_DATABASE_URL='postgresql://...'; & .venv\Scripts\python.exe scripts/render_migrate.py
+```
+
+For local or Render Test Mode only, set these backend variables:
+
+- `CODEPULSE_RAZORPAY_ENABLED=1`
+- `CODEPULSE_RAZORPAY_MODE=test`
+- `RAZORPAY_KEY_ID=rzp_test_...`
+- `RAZORPAY_KEY_SECRET` (secret; backend only)
+- `RAZORPAY_WEBHOOK_SECRET` (secret; backend only)
+
+Render uses `CODEPULSE_RAZORPAY_ENABLED=0` by default. Create a Razorpay **Test Mode** webhook pointing to `https://<API-origin>/api/payments/webhook`, subscribe to `payment.captured` and `order.paid`, and copy its webhook secret only into the API service. The frontend needs no Razorpay secret; it receives only the public test key ID after a server-created order. Razorpay checkout is available at `/pricing`. The backend fixes plan amounts server-side (`Starter ₹199/300 credits`, `Pro ₹499/1,000 credits`), verifies the checkout HMAC and captured status, verifies webhook HMAC, and allocates credits under a database lock with a unique payment ledger operation. Replayed success callbacks and webhook deliveries do not add duplicate credits; failed, cancelled, pending, invalid-signature, and disabled payments do not allocate credits. Payment history appears in the authenticated usage dashboard.
 
 ## GitHub pull-request analysis
 

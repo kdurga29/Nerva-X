@@ -21,6 +21,8 @@ RUNTIME_TABLE_PRIVILEGES = {
     'ai_usage': ('SELECT', 'INSERT', 'UPDATE'),
     'credit_ledger': ('SELECT', 'INSERT', 'UPDATE'),
     'ai_spending_limits': ('SELECT', 'INSERT', 'UPDATE'),
+    'payment_orders': ('SELECT', 'INSERT', 'UPDATE'),
+    'payment_webhook_events': ('SELECT', 'INSERT', 'UPDATE'),
     'github_webhook_deliveries': ('SELECT', 'INSERT', 'UPDATE'),
     'pull_request_analyses': ('SELECT', 'INSERT', 'UPDATE'),
 }
@@ -190,6 +192,34 @@ class AiSpendingLimit(Base):
     reserved_cost = Column(Float, nullable=False, default=0)
 
 
+class PaymentOrder(Base):
+    __tablename__ = 'payment_orders'
+    __table_args__ = (
+        UniqueConstraint('razorpay_order_id', name='uq_payment_razorpay_order'),
+        UniqueConstraint('user_id', 'idempotency_key', name='uq_payment_user_idempotency'),
+    )
+    id = Column(String(32), primary_key=True, default=identifier)
+    user_id = Column(String(32), ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    idempotency_key = Column(String(80), nullable=False)
+    razorpay_order_id = Column(String(80), nullable=False)
+    plan = Column(String(16), nullable=False)
+    amount_paise = Column(Integer, nullable=False)
+    currency = Column(String(3), nullable=False, default='INR')
+    credits = Column(Integer, nullable=False)
+    status = Column(String(20), nullable=False, default='created')
+    razorpay_payment_id = Column(String(80))
+    created = Column(Float, nullable=False, default=time.time)
+    updated = Column(Float, nullable=False, default=time.time)
+
+
+class PaymentWebhookEvent(Base):
+    __tablename__ = 'payment_webhook_events'
+    event_id = Column(String(160), primary_key=True)
+    event = Column(String(64), nullable=False)
+    status = Column(String(20), nullable=False, default='received')
+    created = Column(Float, nullable=False, default=time.time)
+
+
 class GithubWebhookDelivery(Base):
     __tablename__ = 'github_webhook_deliveries'
     delivery_id = Column(String(160), primary_key=True)
@@ -244,6 +274,7 @@ def migrate():
         versions = set(connection.execute(select(SchemaVersion.version)).scalars())
         if 1 not in versions:
             excluded = {'recovery_codes', 'credit_accounts', 'ai_usage', 'credit_ledger', 'ai_spending_limits',
+                        'payment_orders', 'payment_webhook_events',
                         'github_webhook_deliveries', 'pull_request_analyses'}
             Base.metadata.create_all(connection, tables=[t for t in Base.metadata.sorted_tables if t.name not in excluded])
             connection.execute(SchemaVersion.__table__.insert().values(version=1))
@@ -277,6 +308,10 @@ def migrate():
             GithubWebhookDelivery.__table__.create(connection, checkfirst=True)
             PullRequestAnalysis.__table__.create(connection, checkfirst=True)
             connection.execute(SchemaVersion.__table__.insert().values(version=7))
+        if 8 not in versions:
+            PaymentOrder.__table__.create(connection, checkfirst=True)
+            PaymentWebhookEvent.__table__.create(connection, checkfirst=True)
+            connection.execute(SchemaVersion.__table__.insert().values(version=8))
         if engine.dialect.name == 'postgresql':
             _ensure_runtime_privileges(connection)
 
