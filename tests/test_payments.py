@@ -76,6 +76,51 @@ def test_invalid_webhook_does_not_allocate(payment_db):
         assert db.query(storage.CreditLedger).count() == 0
 
 
+def signed(body, timestamp='1700000000000'):
+    signature = base64.b64encode(hmac.new(b'sandbox-secret', (timestamp + body.decode()).encode(), hashlib.sha256).digest()).decode()
+    return signature, timestamp
+
+
+def test_disabled_signed_webhook_is_ignored_then_retryable(payment_db, monkeypatch):
+    add_order(payment_db)
+    body = json.dumps({'type': 'PAYMENT_SUCCESS_WEBHOOK', 'data': {'order': {'order_id': 'cf_order_example', 'order_status': 'PAID'},
+        'payment': {'cf_payment_id': 'cf_payment_disabled', 'payment_status': 'SUCCESS'}}}).encode()
+    signature, timestamp = signed(body)
+    monkeypatch.setenv('CASHFREE_ENABLED', '0')
+    assert payments.handle_webhook(body, signature, timestamp, 'disabled-delivery') == {
+        'status': 'ignored', 'reason': 'payments_disabled'}
+    with storage.session() as db:
+        assert db.get(storage.PaymentWebhookEvent, 'disabled-delivery').status == 'ignored'
+        assert db.query(storage.CreditLedger).count() == 0
+    monkeypatch.setenv('CASHFREE_ENABLED', '1')
+    monkeypatch.setattr(payments, '_remote', lambda method, path, payload=None: {
+        'order_id': 'cf_order_example', 'order_amount': 199, 'order_currency': 'INR', 'order_status': 'PAID'})
+    assert payments.handle_webhook(body, signature, timestamp, 'disabled-delivery')['status'] == 'captured'
+
+
+def test_dashboard_test_event_is_acknowledged_without_order_lookup(payment_db, monkeypatch):
+    body = b'{"type":"WEBHOOK_TEST","test":true}'
+    signature, timestamp = signed(body)
+    monkeypatch.setattr(payments, '_remote', lambda *args, **kwargs: pytest.fail('dashboard test must not call Cashfree'))
+    assert payments.handle_webhook(body, signature, timestamp, 'dashboard-delivery') == {
+        'status': 'ignored', 'reason': 'dashboard_test'}
+    with storage.session() as db:
+        assert db.get(storage.PaymentWebhookEvent, 'dashboard-delivery').status == 'ignored'
+        assert db.query(storage.CreditLedger).count() == 0
+
+
+def test_unknown_signed_payment_is_not_silently_ignored(payment_db, monkeypatch):
+    body = json.dumps({'type': 'PAYMENT_SUCCESS_WEBHOOK', 'data': {'order': {'order_id': 'cf_unknown_order', 'order_status': 'PAID'},
+        'payment': {'cf_payment_id': 'cf_unknown_payment', 'payment_status': 'SUCCESS'}}}).encode()
+    signature, timestamp = signed(body)
+    monkeypatch.setattr(payments, '_remote', lambda method, path, payload=None: {
+        'order_id': 'cf_unknown_order', 'order_amount': 199, 'order_currency': 'INR', 'order_status': 'PAID'})
+    with pytest.raises(payments.PaymentError, match='not found'):
+        payments.handle_webhook(body, signature, timestamp, 'unknown-delivery')
+    with storage.session() as db:
+        assert db.get(storage.PaymentWebhookEvent, 'unknown-delivery').status == 'failed'
+
+
 def test_payment_order_uses_server_pricing_and_idempotency(payment_db, monkeypatch):
     calls = []
     monkeypatch.setattr(payments, '_remote', lambda method, path, payload=None: (calls.append(payload) or {

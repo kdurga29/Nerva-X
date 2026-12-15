@@ -246,6 +246,41 @@ def _webhook_signature(body, timestamp):
     return base64.b64encode(digest).decode()
 
 
+def _webhook_key(body, event_id):
+    if not event_id:
+        return hashlib.sha256(body).hexdigest()
+    return event_id if len(event_id) <= 160 else hashlib.sha256(event_id.encode()).hexdigest()
+
+
+def _begin_webhook(key, event):
+    with session() as db:
+        stored = db.get(PaymentWebhookEvent, key)
+        if stored and stored.status == 'processed':
+            return True
+        if stored:
+            # Ignored/failed events remain retryable when the provider later
+            # redelivers them after payments are enabled.
+            stored.status, stored.event = 'received', event
+        else:
+            db.add(PaymentWebhookEvent(event_id=key, event=event, status='received'))
+        db.commit()
+    return False
+
+
+def _finish_webhook(key, status):
+    with session() as db:
+        stored = db.get(PaymentWebhookEvent, key)
+        if not stored:
+            raise PaymentError('Payment webhook event could not be recorded.', 503)
+        stored.status = status
+        db.commit()
+
+
+def _dashboard_test_event(document, event):
+    marker = document.get('test') is True or (document.get('data') or {}).get('test') is True
+    return marker or event.upper() in {'TEST', 'WEBHOOK_TEST', 'WEBHOOK_TEST_EVENT'}
+
+
 def handle_webhook(body, signature, timestamp, event_id=None):
     if not timestamp or not signature or not hmac.compare_digest(_webhook_signature(body, timestamp), signature):
         raise PaymentError('Cashfree webhook signature verification failed.', 401)
@@ -254,20 +289,21 @@ def handle_webhook(body, signature, timestamp, event_id=None):
     except (TypeError, json.JSONDecodeError):
         raise PaymentError('Payment webhook payload is invalid.', 400) from None
     event = str(document.get('type') or document.get('event') or '')[:64]
-    key = event_id or hashlib.sha256(body).hexdigest()
-    with session() as db:
-        stored = db.get(PaymentWebhookEvent, key)
-        if stored and stored.status == 'processed':
-            return {'status': 'duplicate'}
-        if not stored:
-            db.add(PaymentWebhookEvent(event_id=key, event=event, status='received'))
-        db.commit()
+    key = _webhook_key(body, event_id)
+    if _begin_webhook(key, event):
+        return {'status': 'duplicate'}
+    if not enabled():
+        _finish_webhook(key, 'ignored')
+        return {'status': 'ignored', 'reason': 'payments_disabled'}
     data = document.get('data') or {}
     payment = data.get('payment') or {}
     order_data = data.get('order') or {}
     order_id = order_data.get('order_id') or payment.get('order_id')
     payment_id = payment.get('cf_payment_id') or payment.get('payment_id') or f'event:{key}'
     status = str(order_data.get('order_status') or payment.get('payment_status') or '').upper()
+    if _dashboard_test_event(document, event):
+        _finish_webhook(key, 'ignored')
+        return {'status': 'ignored', 'reason': 'dashboard_test'}
     if not order_id:
         raise PaymentError('Payment webhook order details are incomplete.', 400)
     try:
@@ -288,17 +324,10 @@ def handle_webhook(body, signature, timestamp, event_id=None):
                 local.status, local.updated = mapped, time.time()
                 db.commit()
             result = {'status': mapped}
-        with session() as db:
-            stored = db.get(PaymentWebhookEvent, key)
-            stored.status = 'processed'
-            db.commit()
+        _finish_webhook(key, 'processed')
         return result
     except Exception:
-        with session() as db:
-            stored = db.get(PaymentWebhookEvent, key)
-            if stored:
-                stored.status = 'failed'
-                db.commit()
+        _finish_webhook(key, 'failed')
         raise
 
 

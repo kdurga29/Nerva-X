@@ -171,6 +171,7 @@ For local or Render Test Mode only, set these backend variables:
 - `CASHFREE_CLIENT_SECRET` (secret; backend only)
 
 Render uses `CASHFREE_ENABLED=0` and `CASHFREE_MODE=sandbox` by default. Configure a Cashfree Sandbox webhook at `https://<API-origin>/api/payments/webhook`; Cashfree sends `x-webhook-signature` and `x-webhook-timestamp`, which are verified against the raw body using the backend client secret. The frontend uses the official `@cashfreepayments/cashfree-js` SDK and receives only a short-lived payment session from the backend. Checkout is available at `/pricing`. The backend fixes plan amounts server-side (`Starter ₹199/300 credits`, `Pro ₹499/1,000 credits`), verifies order ownership, amount, INR currency and `PAID` status, and allocates credits under a database lock with a unique payment ledger operation. Replayed success callbacks and webhook deliveries do not add duplicate credits; failed, cancelled, pending, invalid-signature, and disabled payments do not allocate credits. Payment history appears in the authenticated usage dashboard. Live Cashfree mode is rejected by code and is not supported by this Stage 5 implementation.
+Signed webhooks received while payments are disabled are recorded as retryable `ignored` events and acknowledged without credit allocation. Explicit Cashfree dashboard test events are also acknowledged as ignored; unknown real orders and transient provider/database failures remain retryable failures.
 
 ## GitHub pull-request analysis
 
