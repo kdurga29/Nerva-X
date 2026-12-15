@@ -101,6 +101,8 @@ services:
         sync: false
       - key: NEXT_PUBLIC_GA_MEASUREMENT_ID
         value: G-3SQ4KHYQMN
+      - key: NEXT_PUBLIC_CLARITY_PROJECT_ID
+        value: ztkpujgzqn
 
   - type: keyvalue
     name: codepulse-redis

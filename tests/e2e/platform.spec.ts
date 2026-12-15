@@ -79,6 +79,31 @@ test('GA4 is consent-gated and excludes payment callbacks',async({page})=>{
  await expect(page.getByRole('complementary',{name:'Analytics consent'})).toBeVisible();
 });
 
+test('Clarity is consent-gated, masked and stops on sensitive navigation',async({page})=>{
+ test.skip(!process.env.NEXT_PUBLIC_CLARITY_PROJECT_ID,'Requires the configured Clarity project ID.');
+ await page.goto('/');
+ await expect(page.getByRole('complementary',{name:'Analytics consent'})).toBeVisible();
+ expect(await page.locator('script[src*="clarity.ms/tag"]').count()).toBe(0);
+ await page.getByRole('button',{name:'Reject'}).click();
+ expect(await page.locator('script[src*="clarity.ms/tag"]').count()).toBe(0);
+ await page.getByRole('button',{name:/Analytics disabled/}).click();
+ await page.getByRole('button',{name:'Accept analytics'}).click();
+ await expect.poll(()=>page.locator('script[src*="clarity.ms/tag"]').count()).toBe(1);
+ expect(await page.locator('body[data-clarity-mask="True"]').count()).toBe(1);
+ await page.getByRole('link',{name:'Open Workspace',exact:true}).click();
+ await expect(page).toHaveURL(/\/login/);
+ await expect.poll(()=>page.evaluate(()=>window.__nervaxClarityDisabled)).toBe(true);
+ const contactPage=await page.context().newPage();
+ await contactPage.goto('/contact');
+ expect(await contactPage.locator('script[src*="clarity.ms/tag"]').count()).toBe(0);
+ expect(await contactPage.getByRole('complementary',{name:'Analytics consent'}).count()).toBe(0);
+ await contactPage.close();
+ await page.goto('/');
+ await expect(page.getByRole('button',{name:'Revoke'})).toBeVisible();
+ await page.getByRole('button',{name:'Revoke'}).click();
+ await expect(page.getByRole('complementary',{name:'Analytics consent'})).toBeVisible();
+});
+
 test('account, ZIP snapshots, comparison, source, history, candidate approval and settings',async({page},testInfo)=>{
  test.skip(!process.env.CODEPULSE_AUTH_STORAGE_STATE,'Requires a real authenticated Auth.js storage state.');
  const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));

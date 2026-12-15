@@ -3,8 +3,9 @@ import {NextRequest,NextResponse} from 'next/server';
 export function proxy(request:NextRequest){
  const nonce=Buffer.from(crypto.randomUUID()).toString('base64');
  const development=process.env.NODE_ENV==='development';
- const policy=["default-src 'self'",`script-src 'self' https://sdk.cashfree.com https://www.googletagmanager.com 'nonce-${nonce}' 'strict-dynamic'${development?" 'unsafe-eval'":''}`,
-  "style-src 'self' 'unsafe-inline'", "img-src 'self' blob: data: https://www.google-analytics.com", "font-src 'self'", "connect-src 'self' https://sandbox.cashfree.com https://sdk.cashfree.com https://www.google-analytics.com https://region1.google-analytics.com",
+ const clarityHosts=['https://www.clarity.ms','https://c.bing.com',...Array.from('abcdefghijklmnopqrstuvwxyz',letter=>`https://${letter}.clarity.ms`)].join(' ');
+ const policy=["default-src 'self'",`script-src 'self' https://sdk.cashfree.com https://www.googletagmanager.com https://www.clarity.ms 'nonce-${nonce}' 'strict-dynamic'${development?" 'unsafe-eval'":''}`,
+  "style-src 'self' 'unsafe-inline'", `img-src 'self' blob: data: https://www.google-analytics.com ${clarityHosts}`, "font-src 'self'", `connect-src 'self' https://sandbox.cashfree.com https://sdk.cashfree.com https://www.google-analytics.com https://region1.google-analytics.com ${clarityHosts}`,
   "object-src 'none'", "base-uri 'self'", "form-action 'self' https://sandbox.cashfree.com", "frame-src 'self' https://sandbox.cashfree.com", "frame-ancestors 'none'"].join('; ');
  const headers=new Headers(request.headers);
  headers.set('x-nonce',nonce);headers.set('Content-Security-Policy',policy);
