@@ -46,15 +46,15 @@ services:
         value: openai/gpt-oss-120b
       - key: GROQ_API_KEY
         sync: false
-      - key: CODEPULSE_RAZORPAY_ENABLED
+      - key: CASHFREE_ENABLED
         value: "0"
-      - key: CODEPULSE_RAZORPAY_MODE
-        value: test
-      - key: RAZORPAY_KEY_ID
+      - key: CASHFREE_MODE
+        value: sandbox
+      - key: CASHFREE_RETURN_URL
+        value: https://nerva-x.onrender.com/pricing?cashfree_order_id={order_id}
+      - key: CASHFREE_CLIENT_ID
         sync: false
-      - key: RAZORPAY_KEY_SECRET
-        sync: false
-      - key: RAZORPAY_WEBHOOK_SECRET
+      - key: CASHFREE_CLIENT_SECRET
         sync: false
       - key: CODEPULSE_SANDBOX_VALIDATED
         value: "0"

@@ -66,16 +66,14 @@ def payment_order(data: PaymentOrderRequest, user=Depends(current_user)):
 
 
 class PaymentVerifyRequest(BaseModel):
-    razorpay_order_id: str = Field(min_length=8, max_length=80)
-    razorpay_payment_id: str = Field(min_length=8, max_length=80)
-    razorpay_signature: str = Field(min_length=32, max_length=128)
+    cashfree_order_id: str = Field(min_length=8, max_length=80)
 
 
 @router.post('/payments/verify')
 def payment_verify(data: PaymentVerifyRequest, user=Depends(current_user)):
     from codepulse.payments import verify_payment, PaymentError
     try:
-        return verify_payment(user.id, data.razorpay_order_id, data.razorpay_payment_id, data.razorpay_signature)
+        return verify_payment(user.id, data.cashfree_order_id)
     except PaymentError as error:
         raise HTTPException(error.status, str(error)) from None
     except Exception as error:
@@ -84,14 +82,14 @@ def payment_verify(data: PaymentVerifyRequest, user=Depends(current_user)):
 
 
 class PaymentCancelRequest(BaseModel):
-    razorpay_order_id: str = Field(min_length=8, max_length=80)
+    cashfree_order_id: str = Field(min_length=8, max_length=80)
 
 
 @router.post('/payments/cancel')
 def payment_cancel(data: PaymentCancelRequest, user=Depends(current_user)):
     from codepulse.payments import cancel_order, PaymentError
     try:
-        return cancel_order(user.id, data.razorpay_order_id)
+        return cancel_order(user.id, data.cashfree_order_id)
     except PaymentError as error:
         raise HTTPException(error.status, str(error)) from None
     except Exception as error:
@@ -110,8 +108,9 @@ async def payment_webhook(request: Request):
     from codepulse.payments import handle_webhook, PaymentError
     body = await request.body()
     try:
-        return handle_webhook(body, request.headers.get('x-razorpay-signature'),
-                              request.headers.get('x-razorpay-event-id'))
+        return handle_webhook(body, request.headers.get('x-webhook-signature'),
+                              request.headers.get('x-webhook-timestamp'),
+                              request.headers.get('x-idempotency-key'))
     except PaymentError as error:
         raise HTTPException(error.status, str(error)) from None
     except Exception as error:

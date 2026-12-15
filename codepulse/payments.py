@@ -1,7 +1,7 @@
-"""Razorpay test-mode orders and idempotent credit allocation.
+"""Cashfree sandbox checkout and idempotent credit allocation.
 
-Payment secrets never leave the backend. Live mode is intentionally rejected;
-the operator must explicitly enable Razorpay test credentials.
+Cashfree credentials never leave the backend. Production mode is deliberately
+rejected so a future live-payment change cannot be enabled accidentally.
 """
 import base64
 import hashlib
@@ -12,14 +12,14 @@ import re
 import time
 import urllib.error
 import urllib.request
-from datetime import datetime, timezone
 
 from sqlalchemy import select
 
-from codepulse.storage import CreditAccount, CreditLedger, PaymentOrder, PaymentWebhookEvent, session
+from codepulse.storage import CreditAccount, CreditLedger, PaymentOrder, PaymentWebhookEvent, User, session
 from codepulse.usage import _insert_if_missing, _periods, default_plan, plan_credits
 
 
+API_VERSION = '2025-01-01'
 PLANS = {
     'starter': {'amount_paise': 19900, 'credits': 300, 'label': 'Starter'},
     'pro': {'amount_paise': 49900, 'credits': 1000, 'label': 'Pro'},
@@ -32,40 +32,48 @@ class PaymentError(RuntimeError):
         self.status = status
 
 
+def _mode():
+    return os.getenv('CASHFREE_MODE', 'sandbox').strip().lower()
+
+
 def enabled():
-    return (os.getenv('CODEPULSE_RAZORPAY_ENABLED', '0').strip() == '1'
-            and os.getenv('CODEPULSE_RAZORPAY_MODE', 'test').strip().lower() == 'test'
-            and os.getenv('RAZORPAY_KEY_ID', '').strip().startswith('rzp_test_')
-            and bool(os.getenv('RAZORPAY_KEY_SECRET', '').strip())
-            and bool(os.getenv('RAZORPAY_WEBHOOK_SECRET', '').strip()))
+    return (os.getenv('CASHFREE_ENABLED', '0').strip() == '1'
+            and _mode() == 'sandbox'
+            and bool(os.getenv('CASHFREE_CLIENT_ID', '').strip())
+            and bool(os.getenv('CASHFREE_CLIENT_SECRET', '').strip()))
 
 
 def plans():
-    return {'enabled': enabled(), 'mode': 'test', 'currency': 'INR',
+    return {'enabled': enabled(), 'mode': 'sandbox', 'currency': 'INR',
             'plans': [{'id': key, **value} for key, value in PLANS.items()]}
 
 
 def _credentials():
     if not enabled():
-        raise PaymentError('Razorpay test payments are disabled.', 503)
-    return os.getenv('RAZORPAY_KEY_ID', '').strip(), os.getenv('RAZORPAY_KEY_SECRET', '').strip()
+        raise PaymentError('Cashfree sandbox payments are disabled.', 503)
+    return (os.getenv('CASHFREE_CLIENT_ID', '').strip(),
+            os.getenv('CASHFREE_CLIENT_SECRET', '').strip())
+
+
+def _base_url():
+    return 'https://sandbox.cashfree.com/pg/' if _mode() == 'sandbox' else 'https://api.cashfree.com/pg/'
 
 
 def _remote(method, path, payload=None):
-    key_id, key_secret = _credentials()
-    data = json.dumps(payload).encode() if payload is not None else None
-    auth = base64.b64encode(f'{key_id}:{key_secret}'.encode()).decode()
-    request = urllib.request.Request('https://api.razorpay.com/v1/' + path.lstrip('/'), data=data,
-                                     method=method, headers={'Authorization': f'Basic {auth}',
-                                                             'Content-Type': 'application/json',
-                                                             'User-Agent': 'NervaX/1 payment-client'})
+    client_id, client_secret = _credentials()
+    data = json.dumps(payload, separators=(',', ':')).encode() if payload is not None else None
+    request = urllib.request.Request(_base_url() + path.lstrip('/'), data=data, method=method,
+                                     headers={'x-client-id': client_id, 'x-client-secret': client_secret,
+                                              'x-api-version': API_VERSION, 'Accept': 'application/json',
+                                              'Content-Type': 'application/json',
+                                              'User-Agent': 'NervaX/1 payment-client'})
     try:
         with urllib.request.urlopen(request, timeout=12) as response:
             return json.loads(response.read().decode('utf-8'))
-    except urllib.error.HTTPError as error:
-        raise PaymentError('Razorpay rejected the payment request. Retry later.', 502) from None
+    except urllib.error.HTTPError:
+        raise PaymentError('Cashfree rejected the payment request. Retry later.', 502) from None
     except (urllib.error.URLError, TimeoutError, ValueError, json.JSONDecodeError):
-        raise PaymentError('Razorpay is temporarily unavailable. Retry later.', 502) from None
+        raise PaymentError('Cashfree is temporarily unavailable. Retry later.', 502) from None
 
 
 def _validate_key(value):
@@ -75,10 +83,27 @@ def _validate_key(value):
 
 
 def _view(order):
-    return {'id': order.id, 'plan': order.plan, 'amount_paise': order.amount_paise,
-            'currency': order.currency, 'credits': order.credits, 'status': order.status,
-            'razorpay_order_id': order.razorpay_order_id, 'razorpay_payment_id': order.razorpay_payment_id,
+    return {'id': order.id, 'provider': 'cashfree' if order.cashfree_order_id else 'legacy',
+            'plan': order.plan, 'amount_paise': order.amount_paise, 'currency': order.currency,
+            'credits': order.credits, 'status': order.status,
+            'cashfree_order_id': order.cashfree_order_id,
+            'cashfree_payment_id': order.cashfree_payment_id,
             'created': order.created, 'updated': order.updated}
+
+
+def _customer_phone(user_id):
+    digits = ''.join(str(int(char, 16) % 10) for char in user_id[:9])
+    return '9' + digits.ljust(9, '0')
+
+
+def _return_url():
+    return_url = os.getenv('CASHFREE_RETURN_URL', '').strip()
+    if not return_url or '{order_id}' not in return_url:
+        raise PaymentError('Cashfree return URL is not configured.', 503)
+    local_url = return_url.startswith(('http://localhost:', 'http://127.0.0.1:'))
+    if (not return_url.startswith('https://') and not local_url) or len(return_url) > 500:
+        raise PaymentError('Cashfree return URL must use HTTPS.', 503)
+    return return_url
 
 
 def create_order(user_id, plan, idempotency_key):
@@ -86,48 +111,75 @@ def create_order(user_id, plan, idempotency_key):
         raise PaymentError('Only Starter and Pro plans can be purchased.', 422)
     idempotency_key = _validate_key(idempotency_key)
     _credentials()
+    return_url = _return_url()
     with session() as db:
+        user = db.get(User, user_id)
+        if not user:
+            raise PaymentError('User account was not found.', 404)
+        customer_email = user.email
         existing = db.scalar(select(PaymentOrder).where(PaymentOrder.user_id == user_id,
                                                          PaymentOrder.idempotency_key == idempotency_key))
         if existing:
-            return {**_view(existing), 'key_id': os.getenv('RAZORPAY_KEY_ID').strip()}
+            return {**_view(existing), 'payment_session_id': existing.cashfree_payment_session_id}
     pricing = PLANS[plan]
-    receipt = f'nx_{user_id[:16]}_{idempotency_key[:16]}'
-    remote = _remote('POST', 'orders', {'amount': pricing['amount_paise'], 'currency': 'INR',
-                                        'receipt': receipt, 'notes': {'plan': plan, 'credits': pricing['credits']}})
-    order_id = remote.get('id')
-    if not isinstance(order_id, str) or not order_id.startswith('order_'):
-        raise PaymentError('Razorpay returned an invalid order.', 502)
+    order_id = f'nx_{user_id[:8]}_{idempotency_key[:12]}_{hashlib.sha256(idempotency_key.encode()).hexdigest()[:8]}'
+    remote = _remote('POST', 'orders', {
+        'order_id': order_id,
+        'order_amount': pricing['amount_paise'] / 100,
+        'order_currency': 'INR',
+        'customer_details': {'customer_id': user_id, 'customer_email': customer_email,
+                             'customer_phone': _customer_phone(user_id)},
+        'order_meta': {'return_url': return_url},
+        'order_note': f'Nerva X {plan} AI credits',
+    })
+    cashfree_order_id = remote.get('order_id')
+    payment_session_id = remote.get('payment_session_id')
+    if not isinstance(cashfree_order_id, str) or not isinstance(payment_session_id, str):
+        raise PaymentError('Cashfree returned an invalid payment session.', 502)
     try:
         with session() as db:
             order = PaymentOrder(user_id=user_id, idempotency_key=idempotency_key,
-                                 razorpay_order_id=order_id, plan=plan,
-                                 amount_paise=pricing['amount_paise'], credits=pricing['credits'])
+                                 razorpay_order_id=f'legacy_{order_id}', plan=plan,
+                                 amount_paise=pricing['amount_paise'], credits=pricing['credits'],
+                                 cashfree_order_id=cashfree_order_id,
+                                 cashfree_payment_session_id=payment_session_id)
             db.add(order)
             db.commit()
-            return {**_view(order), 'key_id': os.getenv('RAZORPAY_KEY_ID').strip()}
+            return {**_view(order), 'payment_session_id': payment_session_id}
     except Exception:
         with session() as db:
             existing = db.scalar(select(PaymentOrder).where(PaymentOrder.user_id == user_id,
                                                              PaymentOrder.idempotency_key == idempotency_key))
             if existing:
-                return {**_view(existing), 'key_id': os.getenv('RAZORPAY_KEY_ID').strip()}
+                return {**_view(existing), 'payment_session_id': existing.cashfree_payment_session_id}
         raise PaymentError('Payment order could not be recorded. Retry safely with the same request key.', 503) from None
+
+
+def _cashfree_order(order_id):
+    order = _remote('GET', f'orders/{order_id}')
+    if order.get('order_id') != order_id:
+        raise PaymentError('Cashfree order identity could not be verified.', 400)
+    try:
+        amount = round(float(order.get('order_amount')) * 100)
+    except (TypeError, ValueError):
+        raise PaymentError('Cashfree order amount could not be verified.', 400) from None
+    if amount <= 0 or order.get('order_currency') != 'INR':
+        raise PaymentError('Cashfree order currency or amount could not be verified.', 400)
+    return order
 
 
 def _allocate(order_id, payment_id):
     with session() as db:
-        order = db.scalar(select(PaymentOrder).where(PaymentOrder.razorpay_order_id == order_id).with_for_update())
+        order = db.scalar(select(PaymentOrder).where(PaymentOrder.cashfree_order_id == order_id).with_for_update())
         if not order:
             raise PaymentError('Payment order was not found.', 404)
-        if order.razorpay_payment_id and order.razorpay_payment_id != payment_id:
+        if order.cashfree_payment_id and order.cashfree_payment_id != payment_id:
             raise PaymentError('Payment order is already associated with another payment.', 409)
         ledger = db.scalar(select(CreditLedger).where(CreditLedger.user_id == order.user_id,
                                                        CreditLedger.operation_id == f'payment:{order.id}',
                                                        CreditLedger.attempt == 0).with_for_update())
         if ledger and ledger.status == 'payment_captured':
-            order.status = 'captured'
-            order.razorpay_payment_id = payment_id
+            order.status, order.cashfree_payment_id = 'captured', payment_id
             order.updated = time.time()
             db.commit()
             return order, False
@@ -148,52 +200,37 @@ def _allocate(order_id, payment_id):
             db.add(ledger)
         else:
             ledger.credits, ledger.status = order.credits, 'payment_captured'
-        order.status, order.razorpay_payment_id, order.updated = 'captured', payment_id, time.time()
+        order.status, order.cashfree_payment_id, order.updated = 'captured', payment_id, time.time()
         db.commit()
         return order, True
 
 
-def verify_signature(order_id, payment_id, signature):
-    secret = os.getenv('RAZORPAY_KEY_SECRET', '').strip()
-    expected = hmac.new(secret.encode(), f'{order_id}|{payment_id}'.encode(), hashlib.sha256).hexdigest()
-    return bool(signature) and hmac.compare_digest(expected, signature)
-
-
-def verify_payment(user_id, order_id, payment_id, signature):
-    if not verify_signature(order_id, payment_id, signature):
-        raise PaymentError('Payment signature verification failed.', 400)
+def verify_payment(user_id, order_id):
     with session() as db:
-        order = db.scalar(select(PaymentOrder).where(PaymentOrder.razorpay_order_id == order_id,
-                                                     PaymentOrder.user_id == user_id))
-        if not order:
+        stored = db.scalar(select(PaymentOrder).where(PaymentOrder.cashfree_order_id == order_id,
+                                                       PaymentOrder.user_id == user_id))
+        if not stored:
             raise PaymentError('Payment order was not found.', 404)
-    payment = _remote('GET', f'payments/{payment_id}')
-    if payment.get('order_id') != order_id:
-        raise PaymentError('Payment does not belong to this order.', 400)
-    status = payment.get('status')
-    if status == 'captured':
+    remote = _cashfree_order(order_id)
+    if round(remote['order_amount'] * 100) != stored.amount_paise:
+        raise PaymentError('Payment amount does not match the selected plan.', 400)
+    status = str(remote.get('order_status', '')).upper()
+    if status == 'PAID':
+        payment_id = str(remote.get('cf_payment_id') or f'order:{order_id}')
         order, allocated = _allocate(order_id, payment_id)
         return {'status': order.status, 'allocated': allocated, 'credits': order.credits}
-    if status in {'failed', 'cancelled'}:
-        with session() as db:
-            stored = db.scalar(select(PaymentOrder).where(PaymentOrder.razorpay_order_id == order_id,
-                                                           PaymentOrder.user_id == user_id).with_for_update())
-            stored.status = status
-            stored.updated = time.time()
-            db.commit()
-        return {'status': status, 'allocated': False, 'credits': 0}
+    mapped = 'failed' if status in {'EXPIRED', 'FAILED', 'CANCELLED'} else 'pending'
     with session() as db:
-        stored = db.scalar(select(PaymentOrder).where(PaymentOrder.razorpay_order_id == order_id,
+        stored = db.scalar(select(PaymentOrder).where(PaymentOrder.cashfree_order_id == order_id,
                                                        PaymentOrder.user_id == user_id).with_for_update())
-        stored.status = 'pending'
-        stored.updated = time.time()
+        stored.status, stored.updated = mapped, time.time()
         db.commit()
-    return {'status': 'pending', 'allocated': False, 'credits': 0}
+    return {'status': mapped, 'allocated': False, 'credits': 0}
 
 
 def cancel_order(user_id, order_id):
     with session() as db:
-        order = db.scalar(select(PaymentOrder).where(PaymentOrder.razorpay_order_id == order_id,
+        order = db.scalar(select(PaymentOrder).where(PaymentOrder.cashfree_order_id == order_id,
                                                      PaymentOrder.user_id == user_id).with_for_update())
         if not order:
             raise PaymentError('Payment order was not found.', 404)
@@ -203,47 +240,62 @@ def cancel_order(user_id, order_id):
         return {'status': order.status, 'allocated': False, 'credits': 0}
 
 
-def handle_webhook(body, signature, event_id):
-    secret = os.getenv('RAZORPAY_WEBHOOK_SECRET', '').strip()
-    expected = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
-    if not signature or not hmac.compare_digest(expected, signature):
-        raise PaymentError('Payment webhook signature verification failed.', 401)
-    if not event_id or len(event_id) > 160:
-        raise PaymentError('Payment webhook event ID is required.', 400)
+def _webhook_signature(body, timestamp):
+    secret = os.getenv('CASHFREE_CLIENT_SECRET', '').strip()
+    digest = hmac.new(secret.encode(), (timestamp + body.decode('utf-8')).encode(), hashlib.sha256).digest()
+    return base64.b64encode(digest).decode()
+
+
+def handle_webhook(body, signature, timestamp, event_id=None):
+    if not timestamp or not signature or not hmac.compare_digest(_webhook_signature(body, timestamp), signature):
+        raise PaymentError('Cashfree webhook signature verification failed.', 401)
     try:
         document = json.loads(body)
     except (TypeError, json.JSONDecodeError):
         raise PaymentError('Payment webhook payload is invalid.', 400) from None
-    event = str(document.get('event', ''))
+    event = str(document.get('type') or document.get('event') or '')[:64]
+    key = event_id or hashlib.sha256(body).hexdigest()
     with session() as db:
-        stored = db.get(PaymentWebhookEvent, event_id)
+        stored = db.get(PaymentWebhookEvent, key)
         if stored and stored.status == 'processed':
             return {'status': 'duplicate'}
         if not stored:
-            db.add(PaymentWebhookEvent(event_id=event_id, event=event, status='received'))
+            db.add(PaymentWebhookEvent(event_id=key, event=event, status='received'))
         db.commit()
-    if event not in {'payment.captured', 'order.paid'}:
-        with session() as db:
-            stored = db.get(PaymentWebhookEvent, event_id)
-            stored.status = 'ignored'
-            db.commit()
-        return {'status': 'ignored'}
-    payment = document.get('payload', {}).get('payment', {}).get('entity', {})
-    order = document.get('payload', {}).get('order', {}).get('entity', {})
-    payment_id = payment.get('id')
-    order_id = payment.get('order_id') or order.get('id')
-    if payment.get('status') not in {None, 'captured'} or not payment_id or not order_id:
-        raise PaymentError('Captured payment details are incomplete.', 400)
+    data = document.get('data') or {}
+    payment = data.get('payment') or {}
+    order_data = data.get('order') or {}
+    order_id = order_data.get('order_id') or payment.get('order_id')
+    payment_id = payment.get('cf_payment_id') or payment.get('payment_id') or f'event:{key}'
+    status = str(order_data.get('order_status') or payment.get('payment_status') or '').upper()
+    if not order_id:
+        raise PaymentError('Payment webhook order details are incomplete.', 400)
     try:
-        stored_order, _ = _allocate(order_id, payment_id)
+        remote = _cashfree_order(order_id)
         with session() as db:
-            stored = db.get(PaymentWebhookEvent, event_id)
+            local = db.scalar(select(PaymentOrder).where(PaymentOrder.cashfree_order_id == order_id).with_for_update())
+            if not local:
+                raise PaymentError('Payment order was not found.', 404)
+            if round(remote['order_amount'] * 100) != local.amount_paise or remote.get('order_currency') != 'INR':
+                raise PaymentError('Payment amount or currency does not match the order.', 400)
+        if str(remote.get('order_status', '')).upper() == 'PAID' and status in {'', 'PAID', 'SUCCESS'}:
+            stored_order, _ = _allocate(order_id, str(payment_id))
+            result = {'status': stored_order.status}
+        else:
+            mapped = 'failed' if status in {'FAILED', 'CANCELLED', 'EXPIRED', 'USER_DROPPED'} else 'pending'
+            with session() as db:
+                local = db.scalar(select(PaymentOrder).where(PaymentOrder.cashfree_order_id == order_id).with_for_update())
+                local.status, local.updated = mapped, time.time()
+                db.commit()
+            result = {'status': mapped}
+        with session() as db:
+            stored = db.get(PaymentWebhookEvent, key)
             stored.status = 'processed'
             db.commit()
-        return {'status': stored_order.status}
+        return result
     except Exception:
         with session() as db:
-            stored = db.get(PaymentWebhookEvent, event_id)
+            stored = db.get(PaymentWebhookEvent, key)
             if stored:
                 stored.status = 'failed'
                 db.commit()

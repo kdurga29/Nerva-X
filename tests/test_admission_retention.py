@@ -84,6 +84,13 @@ def test_retention_removes_only_expired_credentials_and_old_terminal_work(client
 
 def test_ordered_upgrade_preserves_existing_accounts(client):
     engine,_=storage.database()
+    owner=client.get('/api/auth/me').json()['id']
+    with storage.session() as db:
+        payment=storage.PaymentOrder(user_id=owner,idempotency_key='migration-history-key',
+            razorpay_order_id='legacy-migration-order',plan='starter',amount_paise=19900,
+            credits=300,cashfree_order_id='cf-migration-order',
+            cashfree_payment_session_id='cf-migration-session',status='pending')
+        db.add(payment);db.commit();payment_id=payment.id
     with engine.begin() as connection:
         connection.exec_driver_sql('DROP TABLE recovery_codes')
         connection.exec_driver_sql('ALTER TABLE patches DROP COLUMN created')
@@ -91,5 +98,7 @@ def test_ordered_upgrade_preserves_existing_accounts(client):
     storage.migrate();storage.migrate()
     assert client.get('/api/auth/me').json()['email']=='audit@example.test'
     with storage.session() as db:
-        assert sorted(db.scalars(select(storage.SchemaVersion.version)))==[1,2,3,4,5,6,7,8]
+        assert sorted(db.scalars(select(storage.SchemaVersion.version)))==[1,2,3,4,5,6,7,8,9]
         assert db.scalar(select(func.count()).select_from(storage.RecoveryCode))==0
+        payment=db.get(storage.PaymentOrder,payment_id)
+        assert payment.cashfree_order_id=='cf-migration-order' and payment.status=='pending'

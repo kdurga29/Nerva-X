@@ -3,7 +3,7 @@ import os
 import time
 import uuid
 from functools import lru_cache
-from sqlalchemy import create_engine, Column, String, Text, Float, ForeignKey, Integer, Boolean, UniqueConstraint, event, select, inspect, text
+from sqlalchemy import create_engine, Column, String, Text, Float, ForeignKey, Integer, Boolean, UniqueConstraint, Index, event, select, inspect, text
 from sqlalchemy.engine import URL
 from sqlalchemy.orm import declarative_base, sessionmaker
 
@@ -197,6 +197,7 @@ class PaymentOrder(Base):
     __table_args__ = (
         UniqueConstraint('razorpay_order_id', name='uq_payment_razorpay_order'),
         UniqueConstraint('user_id', 'idempotency_key', name='uq_payment_user_idempotency'),
+        Index('uq_payment_cashfree_order', 'cashfree_order_id', unique=True),
     )
     id = Column(String(32), primary_key=True, default=identifier)
     user_id = Column(String(32), ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
@@ -208,6 +209,10 @@ class PaymentOrder(Base):
     credits = Column(Integer, nullable=False)
     status = Column(String(20), nullable=False, default='created')
     razorpay_payment_id = Column(String(80))
+    # Added in migration 9; legacy Razorpay columns remain read-only history.
+    cashfree_order_id = Column(String(80), nullable=True)
+    cashfree_payment_session_id = Column(String(240), nullable=True)
+    cashfree_payment_id = Column(String(120), nullable=True)
     created = Column(Float, nullable=False, default=time.time)
     updated = Column(Float, nullable=False, default=time.time)
 
@@ -312,6 +317,18 @@ def migrate():
             PaymentOrder.__table__.create(connection, checkfirst=True)
             PaymentWebhookEvent.__table__.create(connection, checkfirst=True)
             connection.execute(SchemaVersion.__table__.insert().values(version=8))
+        if 9 not in versions:
+            existing_columns = {column['name'] for column in inspect(connection).get_columns('payment_orders')}
+            for name, ddl in (('cashfree_order_id', 'VARCHAR(80)'),
+                              ('cashfree_payment_session_id', 'VARCHAR(240)'),
+                              ('cashfree_payment_id', 'VARCHAR(120)')):
+                if name not in existing_columns:
+                    connection.execute(text(f'ALTER TABLE payment_orders ADD COLUMN {name} {ddl}'))
+            existing_indexes = {index['name'] for index in inspect(connection).get_indexes('payment_orders')}
+            if 'uq_payment_cashfree_order' not in existing_indexes:
+                Index('uq_payment_cashfree_order', PaymentOrder.__table__.c.cashfree_order_id,
+                      unique=True).create(connection)
+            connection.execute(SchemaVersion.__table__.insert().values(version=9))
         if engine.dialect.name == 'postgresql':
             _ensure_runtime_privileges(connection)
 
