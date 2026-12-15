@@ -12,6 +12,10 @@ type Plan = { id: 'starter'|'pro'; label: string; amount_paise: number; credits:
 type PlansResponse = { enabled: boolean; mode: string; currency: string; plans: Plan[] };
 type AccessResponse = { enabled: boolean; mode: string; environment: string; allowed: boolean };
 
+function timeout<T>(promise: Promise<T>, message: string, milliseconds = 30000) {
+ return Promise.race([promise, new Promise<T>((_, reject) => setTimeout(() => reject(new Error(message)), milliseconds))]);
+}
+
 export function Pricing(){
  const {user,pending}=useAuthSession();
  const [config,setConfig]=useState<PlansResponse|null>(null),[access,setAccess]=useState<AccessResponse|null>(null),[busy,setBusy]=useState(''),[message,setMessage]=useState('');
@@ -24,9 +28,9 @@ export function Pricing(){
   setBusy(plan.id);setMessage('Creating a secure sandbox order…');
   try{
    const order=await api<{cashfree_order_id:string;payment_session_id:string}>('/payments/orders',{plan:plan.id,idempotency_key:crypto.randomUUID()});
-   const cashfree=await load({mode:'sandbox'});
+   const cashfree=await timeout(load({mode:'sandbox'}),'Cashfree Checkout could not load. Retry shortly.');
    if(!cashfree)throw Error('Cashfree Checkout is still loading. Retry shortly.');
-   const result=await cashfree.checkout({paymentSessionId:order.payment_session_id,redirectTarget:'_modal'});
+   const result=await timeout(cashfree.checkout({paymentSessionId:order.payment_session_id,redirectTarget:'_modal'}),'Cashfree Checkout timed out. No credits were allocated.');
    if(result?.error){await api('/payments/cancel',{cashfree_order_id:order.cashfree_order_id}).catch(()=>{});setMessage('Payment was not completed. No credits were allocated.');return;}
    setMessage('Verifying payment…');
    const verified=await api<{status:string;allocated:boolean}>('/payments/verify',{cashfree_order_id:order.cashfree_order_id});
