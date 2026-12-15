@@ -1,0 +1,9 @@
+import type {Metadata} from 'next';
+import {LegalPage, PolicySection} from '@/components/legal-page';
+export const metadata:Metadata={title:'Refund and Cancellation Policy',description:'Current Nerva X payment, cancellation and sandbox disclosure.'};
+export default function RefundCancellation(){return <LegalPage eyebrow="Nerva X / Payments" title={<>Payment terms, kept <em>explicit.</em></>} intro="Nerva X currently keeps live payments disabled. This page describes the safeguards around the available Cashfree Sandbox flow.">
+ <PolicySection title="Current payment status"><p>Cashfree payments are disabled by default and the current deployment does not enable live charges. Sandbox checkout is restricted server-side to explicitly allowlisted test accounts. Sandbox transactions are not real charges and do not create production AI credits.</p></PolicySection>
+ <PolicySection title="One-time purchases"><p>If a payment mode is enabled for an approved test, plans are one-time credit purchases. There is no automatic renewal or recurring billing. Nerva X verifies the server-side plan, amount, currency, order ownership, signed webhook and captured payment state before allocating isolated credits.</p></PolicySection>
+ <PolicySection title="Failed, cancelled or pending payments"><p>Failed, cancelled, pending, unsigned or unverified events do not allocate credits. Duplicate webhook deliveries and repeated verification cannot allocate the same order twice. A checkout interruption may leave an order pending until it is reconciled.</p></PolicySection>
+ <PolicySection title="Refund requests"><p>No refund timeline or automatic refund promise is made here. Because live payments are disabled, no live customer charge is currently accepted through this deployment. Owner-supplied payment support details are still required before live commerce is enabled.</p></PolicySection>
+ </LegalPage>}

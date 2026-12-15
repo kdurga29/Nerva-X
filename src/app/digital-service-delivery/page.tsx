@@ -1,0 +1,9 @@
+import type {Metadata} from 'next';
+import {LegalPage, PolicySection} from '@/components/legal-page';
+export const metadata:Metadata={title:'Digital Service Delivery Policy',description:'How Nerva X delivers analysis results and verified digital credits.'};
+export default function DigitalDelivery(){return <LegalPage eyebrow="Nerva X / Delivery" title={<>Digital work, delivered with <em>verification.</em></>} intro="Nerva X is a software workspace. There is no physical product shipment.">
+ <PolicySection title="Service delivery"><p>Workspace access, repository indexing, static analysis, reports and saved results are delivered through the Nerva X web application after successful authentication. Background analyses are persisted in the service database and report their state as queued, running, completed or failed.</p></PolicySection>
+ <PolicySection title="Credit delivery"><p>When an eligible Cashfree payment is captured and verified, the configured credit entitlement is recorded transactionally. Sandbox credits are visibly labelled, stored separately and cannot be used for production AI requests. Live payment mode is disabled in the current configuration.</p></PolicySection>
+ <PolicySection title="Limits and interruptions"><p>Delivery can be delayed or unavailable because of repository size limits, GitHub, Redis, database, AI provider, rate-limit or resource failures. The application exposes bounded progress and error states; it does not promise a delivery timeline.</p></PolicySection>
+ <PolicySection title="Source and verification"><p>Repository source is parsed as data on the application host. Any optional test execution requires explicit approval and a valid isolated runner attestation; the current free production profile keeps execution disabled.</p></PolicySection>
+ </LegalPage>}

@@ -34,6 +34,7 @@ RUNTIME_TABLE_PRIVILEGES = {
     'pull_request_analyses': ('SELECT', 'INSERT', 'UPDATE'),
     'sandbox_credit_accounts': ('SELECT', 'INSERT', 'UPDATE'),
     'sandbox_credit_ledger': ('SELECT', 'INSERT', 'UPDATE'),
+    'account_deletion_requests': ('SELECT', 'INSERT'),
 }
 
 
@@ -256,6 +257,16 @@ class SandboxCreditLedger(Base):
     created = Column(Float, nullable=False, default=time.time)
 
 
+class AccountDeletionRequest(Base):
+    __tablename__ = 'account_deletion_requests'
+    id = Column(String(32), primary_key=True, default=identifier)
+    user_id = Column(String(32), ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    email_snapshot = Column(String(254), nullable=False)
+    reason = Column(Text)
+    status = Column(String(20), nullable=False, default='pending')
+    created = Column(Float, nullable=False, default=time.time)
+
+
 class GithubWebhookDelivery(Base):
     __tablename__ = 'github_webhook_deliveries'
     delivery_id = Column(String(160), primary_key=True)
@@ -315,7 +326,8 @@ def migrate():
             excluded = {'recovery_codes', 'credit_accounts', 'ai_usage', 'credit_ledger', 'ai_spending_limits',
                         'payment_orders', 'payment_webhook_events',
                         'github_webhook_deliveries', 'pull_request_analyses',
-                        'sandbox_credit_accounts', 'sandbox_credit_ledger'}
+                        'sandbox_credit_accounts', 'sandbox_credit_ledger',
+                        'account_deletion_requests'}
             Base.metadata.create_all(connection, tables=[t for t in Base.metadata.sorted_tables if t.name not in excluded])
             connection.execute(SchemaVersion.__table__.insert().values(version=1))
         if 2 not in versions:
@@ -379,6 +391,9 @@ def migrate():
                 if name not in existing_columns:
                     connection.execute(text(f'ALTER TABLE pull_request_analyses ADD COLUMN {name} {ddl}'))
             connection.execute(SchemaVersion.__table__.insert().values(version=11))
+        if 12 not in versions:
+            AccountDeletionRequest.__table__.create(connection, checkfirst=True)
+            connection.execute(SchemaVersion.__table__.insert().values(version=12))
         if engine.dialect.name == 'postgresql':
             _ensure_runtime_privileges(connection)
 

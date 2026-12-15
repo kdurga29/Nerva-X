@@ -18,7 +18,7 @@ from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 from sqlalchemy import select, delete, func
 from sqlalchemy.exc import IntegrityError
-from codepulse.storage import User, OAuthIdentity, Project, Snapshot, Job, Patch, WorkItem, PullRequestAnalysis, session, lock_record, reserve_queue
+from codepulse.storage import User, OAuthIdentity, Project, Snapshot, Job, Patch, WorkItem, PullRequestAnalysis, AccountDeletionRequest, session, lock_record, reserve_queue
 from codepulse.security import current_user, rate_limit
 from codepulse.validation import validate, unpack
 from codepulse.parsing import index
@@ -167,6 +167,29 @@ class Preferences(BaseModel):
 
 class ProfilePhoto(BaseModel):
     profile_picture: str | None = Field(default=None, max_length=1_400_000)
+
+
+class DeletionRequest(BaseModel):
+    confirmation: str = Field(min_length=6, max_length=6)
+    reason: str | None = Field(default=None, max_length=2000)
+
+
+@router.post('/auth/deletion-request', status_code=202)
+def request_deletion(data: DeletionRequest, user=Depends(current_user)):
+    if data.confirmation != 'DELETE':
+        raise HTTPException(400, 'Type DELETE to confirm the account-deletion request.')
+    rate_limit('deletion-request:' + user.id, 3, 86400)
+    with session() as db:
+        existing = db.scalar(select(AccountDeletionRequest).where(
+            AccountDeletionRequest.user_id == user.id,
+            AccountDeletionRequest.status == 'pending'))
+        if existing:
+            return {'accepted': True, 'request_id': existing.id, 'status': 'pending'}
+        request = AccountDeletionRequest(user_id=user.id, email_snapshot=user.email,
+                                         reason=data.reason.strip() if data.reason else None)
+        db.add(request)
+        db.commit()
+        return {'accepted': True, 'request_id': request.id, 'status': request.status}
 
 
 @router.get('/profile')
