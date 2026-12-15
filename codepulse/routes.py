@@ -172,7 +172,9 @@ def project_detail(project_id: str, user=Depends(current_user)):
         patches = db.scalars(select(Patch).where(Patch.project_id == project_id))
         prs = db.scalars(select(PullRequestAnalysis).where(PullRequestAnalysis.project_id == project_id).order_by(PullRequestAnalysis.created.desc()).limit(50))
         return {'id': project.id, 'name': project.name,
-                'snapshots': [{'id': s.id, 'label': s.label, 'created': s.created} for s in snapshots],
+                'snapshots': [{'id': s.id, 'label': s.label, 'created': s.created,
+                               'repository_url': s.repository_url, 'repository_full_name': s.repository_full_name,
+                               'repository_ref': s.repository_ref, 'repository_sha': s.repository_sha} for s in snapshots],
                 'history': [job_view(j) for j in history], 'patches': [patch_view(p) for p in patches],
                 'pull_requests': [{'id': p.id, 'repository': p.repository_full_name, 'number': p.number,
                                    'title': p.title, 'head_sha': p.head_sha, 'state': p.state,
@@ -255,7 +257,7 @@ def store_snapshot(project_id: str, data: SnapshotInput, user=Depends(current_us
                             repository_sha=data.repository_sha)
         db.add(snapshot)
         db.commit()
-        return {'id': snapshot.id, 'label': snapshot.label, 'symbols': sorted(symbols), 'warnings': warnings, 'unresolved': unresolved,
+        return {'id': snapshot.id, 'label': snapshot.label, 'created': snapshot.created, 'symbols': sorted(symbols), 'warnings': warnings, 'unresolved': unresolved,
                 'repository_url': snapshot.repository_url, 'repository_full_name': snapshot.repository_full_name,
                 'repository_ref': snapshot.repository_ref, 'repository_sha': snapshot.repository_sha}
 
