@@ -67,7 +67,7 @@ test('GA4 is consent-gated and excludes payment callbacks',async({page})=>{
  expect(await page.locator('script[src*="googletagmanager.com"]').count()).toBe(0);
  await page.getByRole('button',{name:'Reject'}).click();
  expect(await page.locator('script[src*="googletagmanager.com"]').count()).toBe(0);
- await page.getByRole('button',{name:/Analytics disabled/}).click();
+ await page.getByRole('button',{name:'Change'}).click();
  await page.getByRole('button',{name:'Accept analytics'}).click();
  await expect.poll(()=>page.locator('script[src*="googletagmanager.com"]').count()).toBe(1);
  const callbackPage=await page.context().newPage();
@@ -79,6 +79,15 @@ test('GA4 is consent-gated and excludes payment callbacks',async({page})=>{
  await expect(page.getByRole('complementary',{name:'Analytics consent'})).toBeVisible();
 });
 
+test('fresh public visitors can choose analytics consent without provider configuration',async({page})=>{
+ await page.goto('/');
+ await expect(page.getByRole('complementary',{name:'Analytics consent'})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Accept analytics'})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Reject'})).toBeVisible();
+ expect(await page.locator('script[src*="googletagmanager.com"]').count()).toBe(0);
+ expect(await page.locator('script[src*="clarity.ms/tag"]').count()).toBe(0);
+});
+
 test('Clarity is consent-gated, masked and stops on sensitive navigation',async({page})=>{
  test.skip(!process.env.NEXT_PUBLIC_CLARITY_PROJECT_ID,'Requires the configured Clarity project ID.');
  await page.goto('/');
@@ -86,10 +95,13 @@ test('Clarity is consent-gated, masked and stops on sensitive navigation',async(
  expect(await page.locator('script[src*="clarity.ms/tag"]').count()).toBe(0);
  await page.getByRole('button',{name:'Reject'}).click();
  expect(await page.locator('script[src*="clarity.ms/tag"]').count()).toBe(0);
- await page.getByRole('button',{name:/Analytics disabled/}).click();
+ await page.getByRole('button',{name:'Change'}).click();
  await page.getByRole('button',{name:'Accept analytics'}).click();
  await expect.poll(()=>page.locator('script[src*="clarity.ms/tag"]').count()).toBe(1);
  expect(await page.locator('body[data-clarity-mask="True"]').count()).toBe(1);
+ await page.getByRole('button',{name:'Cookie preferences'}).click();
+ await expect(page.getByRole('complementary',{name:'Analytics consent'})).toBeVisible();
+ await page.getByRole('button',{name:'Keep analytics'}).click();
  await page.getByRole('link',{name:'Open Workspace',exact:true}).click();
  await expect(page).toHaveURL(/\/login/);
  await expect.poll(()=>page.evaluate(()=>window.__nervaxClarityDisabled)).toBe(true);
@@ -102,6 +114,16 @@ test('Clarity is consent-gated, masked and stops on sensitive navigation',async(
  await expect(page.getByRole('button',{name:'Revoke'})).toBeVisible();
  await page.getByRole('button',{name:'Revoke'}).click();
  await expect(page.getByRole('complementary',{name:'Analytics consent'})).toBeVisible();
+});
+
+test('legacy GA4 consent does not silently authorize Clarity',async({page})=>{
+ test.skip(!process.env.NEXT_PUBLIC_CLARITY_PROJECT_ID,'Requires the configured Clarity project ID.');
+ await page.addInitScript(()=>{localStorage.setItem('nervax-analytics-consent','accepted');localStorage.setItem('nervax-ga-consent','accepted');localStorage.removeItem('nervax-clarity-consent');});
+ await page.goto('/');
+ await expect(page.getByRole('complementary',{name:'Analytics consent'})).toBeVisible();
+ expect(await page.locator('script[src*="clarity.ms/tag"]').count()).toBe(0);
+ await page.getByRole('button',{name:'Keep analytics'}).click();
+ await expect.poll(()=>page.locator('script[src*="clarity.ms/tag"]').count()).toBe(1);
 });
 
 test('account, ZIP snapshots, comparison, source, history, candidate approval and settings',async({page},testInfo)=>{

@@ -578,7 +578,7 @@ input[type="checkbox"] { width: 17px; min-height: 17px; accent-color: var(--acce
 .legal-aside { position:sticky; top:25px; padding:25px; border:1px solid var(--border); border-radius:10px; background:var(--surface); }
 .legal-aside h2 { margin:12px 0; font-size:1.65rem; }
 .legal-aside p { font-size:.82rem; }
-.legal-consent { margin-top:16px; color:var(--muted); font-size:.72rem; line-height:1.7; }
+.footer-preferences{display:block;padding:0;border:0;background:none;color:inherit;cursor:pointer;font:inherit;text-align:left}.legal-consent { margin-top:16px; color:var(--muted); font-size:.72rem; line-height:1.7; }
 .legal-consent a, .pricing-legal-links a { color:var(--accent); text-decoration:underline; text-underline-offset:3px; }
 .pricing-legal-links { text-align:center; }
 .deletion-request { margin-top:30px; }

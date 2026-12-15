@@ -16,6 +16,6 @@ export default defineConfig({
         CODEPULSE_OLLAMA_MODEL:runtime?(process.env.CODEPULSE_OLLAMA_MODEL||'qwen2.5-coder:1.5b-instruct-q4_K_M'):'',
         CODEPULSE_REDIS_URL:runtime?'redis://127.0.0.1:6379/14':'',CODEPULSE_EMBEDDING_MODEL:runtime?(process.env.CODEPULSE_EMBEDDING_MODEL||''):'',
         CODEPULSE_DOCKER_BACKEND:runtime?'wsl':'native',CODEPULSE_SANDBOX_VALIDATED:runtime?'1':'0',CODEPULSE_RUNNER_IMAGE:runtime?(process.env.CODEPULSE_RUNNER_IMAGE||''):''}},
-  {command:production?'node scripts/start-e2e-frontend.mjs':'npm run dev -- --port 3010',url:'http://127.0.0.1:3010',reuseExistingServer:false,timeout:180000,env:{CODEPULSE_API_URL:`http://127.0.0.1:${apiPort}`,NEXT_TELEMETRY_DISABLED:'1',NODE_OPTIONS:process.env.NODE_OPTIONS||'--max-old-space-size=1536'}}
+  {command:production?'node scripts/start-e2e-frontend.mjs':'npm run dev -- --port 3010',url:'http://127.0.0.1:3010',reuseExistingServer:false,timeout:180000,env:{CODEPULSE_API_URL:`http://127.0.0.1:${apiPort}`,NEXT_PUBLIC_GA_MEASUREMENT_ID:process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID||'',NEXT_PUBLIC_CLARITY_PROJECT_ID:process.env.NEXT_PUBLIC_CLARITY_PROJECT_ID||'',NEXT_TELEMETRY_DISABLED:'1',NODE_OPTIONS:process.env.NODE_OPTIONS||'--max-old-space-size=1536'}}
  ]
 });

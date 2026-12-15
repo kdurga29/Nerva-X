@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import {PulseMark} from './brand';
+import {CookiePreferencesButton} from './analytics-consent';
 
 const legal = [
   ['/privacy', 'Privacy'], ['/terms', 'Terms'], ['/refund-cancellation', 'Refunds & cancellation'],
@@ -12,7 +13,7 @@ export function Footer() {
     <nav aria-label="Footer navigation" className="site-footer-nav">
       <div><strong>Product</strong><Link href="/features">Features</Link><Link href="/demo">Demo</Link><Link href="/pricing">Pricing</Link></div>
       <div><strong>Company</strong><Link href="/about">About</Link><Link href="/contact">Contact</Link></div>
-      <div><strong>Legal</strong>{legal.map(([href, label]) => <Link href={href} key={href}>{label}</Link>)}</div>
+      <div><strong>Legal</strong>{legal.map(([href, label]) => <Link href={href} key={href}>{label}</Link>)}<CookiePreferencesButton/></div>
     </nav>
     <div className="site-footer-bottom"><span>© {new Date().getFullYear()} Nerva X</span><span>Operated by Durga Devi K in India.</span></div>
   </footer>;
