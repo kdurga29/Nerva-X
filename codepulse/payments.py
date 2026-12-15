@@ -238,14 +238,18 @@ def verify_payment(user_id, order_id):
     if status == 'PAID':
         payment_id = str(remote.get('cf_payment_id') or f'order:{order_id}')
         order, allocated = _allocate(order_id, payment_id)
-        return {'status': order.status, 'allocated': allocated, 'credits': order.credits}
+        return {'status': order.status, 'allocated': allocated, 'credits': order.credits,
+                'is_sandbox': order.payment_environment == 'sandbox', 'currency': order.currency,
+                'amount_paise': order.amount_paise}
     mapped = 'failed' if status in {'EXPIRED', 'FAILED', 'CANCELLED'} else 'pending'
     with session() as db:
         stored = db.scalar(select(PaymentOrder).where(PaymentOrder.cashfree_order_id == order_id,
                                                        PaymentOrder.user_id == user_id).with_for_update())
         stored.status, stored.updated = mapped, time.time()
         db.commit()
-    return {'status': mapped, 'allocated': False, 'credits': 0}
+    return {'status': mapped, 'allocated': False, 'credits': 0,
+            'is_sandbox': stored.payment_environment == 'sandbox', 'currency': stored.currency,
+            'amount_paise': stored.amount_paise}
 
 
 def cancel_order(user_id, order_id):

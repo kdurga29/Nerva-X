@@ -148,7 +148,8 @@ def test_failed_payment_does_not_allocate_sandbox_credits(payment_db, monkeypatc
         'order_id': 'cf_order_example', 'order_amount': 199, 'order_currency': 'INR',
         'order_status': 'FAILED'})
     result = payments.verify_payment(payment_db, 'cf_order_example')
-    assert result == {'status': 'failed', 'allocated': False, 'credits': 0}
+    assert result == {'status': 'failed', 'allocated': False, 'credits': 0,
+                      'is_sandbox': True, 'currency': 'INR', 'amount_paise': 19900}
     with storage.session() as db:
         assert db.get(storage.SandboxCreditAccount, payment_db) is None
         assert db.query(storage.SandboxCreditLedger).count() == 0

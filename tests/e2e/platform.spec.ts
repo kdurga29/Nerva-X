@@ -88,6 +88,23 @@ test('fresh public visitors can choose analytics consent without provider config
  expect(await page.locator('script[src*="clarity.ms/tag"]').count()).toBe(0);
 });
 
+test('GA4 conversions require consent, deduplicate and exclude sandbox purchases',async({page})=>{
+ test.skip(!process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID,'Requires the configured GA4 measurement ID.');
+ await page.goto('/demo');
+ await page.getByRole('button',{name:'Analyze example',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'Change Impact Analysis'})).toBeVisible();
+ expect(await page.evaluate(()=>window.dataLayer?.some(item=>Array.from(item as ArrayLike<unknown>)[1]==='demo_view'))).toBeFalsy();
+ await page.getByRole('complementary',{name:'Analytics consent'}).getByRole('button',{name:'Accept analytics'}).click();
+ await expect.poll(()=>page.locator('script[src*="googletagmanager.com"]').count()).toBe(1);
+ await page.getByRole('button',{name:'Analyze example again',exact:true}).click();
+ await expect.poll(()=>page.evaluate(()=>window.dataLayer?.some(item=>Array.from(item as ArrayLike<unknown>)[1]==='demo_view'))).toBeTruthy();
+ const demoEvents=await page.evaluate(()=>window.dataLayer?.filter(item=>Array.from(item as ArrayLike<unknown>)[1]==='demo_view').length||0);
+ expect(demoEvents).toBe(1);
+ await page.goto('/pricing');
+ await expect.poll(()=>page.evaluate(()=>window.dataLayer?.some(item=>Array.from(item as ArrayLike<unknown>)[1]==='pricing_view'))).toBeTruthy();
+ expect(await page.evaluate(()=>window.dataLayer?.some(item=>Array.from(item as ArrayLike<unknown>)[1]==='purchase'))).toBeFalsy();
+});
+
 test('Clarity is consent-gated, masked and stops on sensitive navigation',async({page})=>{
  test.skip(!process.env.NEXT_PUBLIC_CLARITY_PROJECT_ID,'Requires the configured Clarity project ID.');
  await page.goto('/');

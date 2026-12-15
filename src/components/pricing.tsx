@@ -7,6 +7,7 @@ import { load } from '@cashfreepayments/cashfree-js';
 import { api } from '@/lib/api';
 import { useAuthSession } from './auth-session';
 import { Button } from './ui/button';
+import {trackAnalyticsEvent} from './analytics-consent';
 
 type Plan = { id: 'starter'|'pro'; label: string; amount_paise: number; credits: number };
 type PlansResponse = { enabled: boolean; mode: string; currency: string; plans: Plan[] };
@@ -25,15 +26,17 @@ export function Pricing(){
   if(!user){setMessage('Sign in before purchasing credits.');return;}
   if(!config?.enabled){setMessage('Cashfree Sandbox payments are disabled by the operator.');return;}
   if(!access?.allowed){setMessage('Cashfree Sandbox access is restricted to approved test accounts.');return;}
-  setBusy(plan.id);setMessage('Creating a secure sandbox order…');
+   setBusy(plan.id);setMessage('Creating a secure sandbox order…');
   try{
    const order=await api<{cashfree_order_id:string;payment_session_id:string}>('/payments/orders',{plan:plan.id,idempotency_key:crypto.randomUUID()});
+   trackAnalyticsEvent('begin_checkout');
    const cashfree=await timeout(load({mode:'sandbox'}),'Cashfree Checkout could not load. Retry shortly.');
    if(!cashfree)throw Error('Cashfree Checkout is still loading. Retry shortly.');
    const result=await timeout(cashfree.checkout({paymentSessionId:order.payment_session_id,redirectTarget:'_modal'}),'Cashfree Checkout timed out. No credits were allocated.');
    if(result?.error){await api('/payments/cancel',{cashfree_order_id:order.cashfree_order_id}).catch(()=>{});setMessage('Payment was not completed. No credits were allocated.');return;}
    setMessage('Verifying payment…');
-   const verified=await api<{status:string;allocated:boolean}>('/payments/verify',{cashfree_order_id:order.cashfree_order_id});
+   const verified=await api<{status:string;allocated:boolean;is_sandbox?:boolean;amount_paise?:number;currency?:string}>('/payments/verify',{cashfree_order_id:order.cashfree_order_id});
+   if(verified.status==='captured'&&!verified.is_sandbox)trackAnalyticsEvent('purchase',{currency:verified.currency||'INR',value:(verified.amount_paise||0)/100},`purchase:${order.cashfree_order_id}`);
    setMessage(verified.status==='captured'?'Payment captured. Credits were added safely.':`Payment status: ${verified.status}. No credits were allocated.`);
   }catch(error){setMessage((error as Error).message);}finally{setBusy('');}
  }

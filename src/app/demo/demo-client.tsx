@@ -3,12 +3,13 @@ import {useState} from 'react';
 import {api,type Analysis} from '@/lib/api';
 import {Results} from '@/components/results';
 import {Button} from '@/components/ui/button';
+import {trackAnalyticsEvent} from '@/components/analytics-consent';
 
 type Verification={root_cause:string;patch:string;results:{name:string;before:string;after:string;fixed:string}[]};
 
 export default function DemoClient(){
  const [result,setResult]=useState<Analysis|null>(null),[verification,setVerification]=useState<Verification|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
- async function run(verify=false){setBusy(true);setError('');try{if(verify)setVerification(await api<Verification>('/demo/verify',{}));else setResult(await api<Analysis>('/demo'));}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
+ async function run(verify=false){setBusy(true);setError('');try{if(verify)setVerification(await api<Verification>('/demo/verify',{}));else {setResult(await api<Analysis>('/demo'));sessionStorage.setItem('nervax-demo-view-pending','1');trackAnalyticsEvent('demo_view');}}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
  return <div className="container section"><p className="product-category">Interactive demo</p><h1 className="page-title">Trace a subtotal change.<br/><em>See the connected tests.</em></h1><p className="lead">This checkout example changes addition to subtraction. Review its fixture analysis separately from any imported repository.</p>
  <ol className="demo-steps" aria-label="Demo progress"><li data-current={!result}><span>01</span> Inspect the edit</li><li data-current={!!result&&!verification}><span>02</span> Explore the impact</li><li data-current={!!verification}><span>03</span> Verify the outcomes</li></ol>
  <div className="demo-banner"><div><span className="badge">Built-in checkout example</span><h2>The source change</h2><p>The subtotal function should add two amounts. The changed version subtracts the second amount. Analyze it to trace the actual fixture dependencies.</p></div><pre><span className="diff-minus">− return x + y</span>{'\n'}<span className="diff-plus">+ return x - y</span></pre></div>
