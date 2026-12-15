@@ -29,7 +29,7 @@ def sources(root, rev=None):
         paths = []
         for directory, dirs, names in os.walk(root):
             dirs[:] = sorted(d for d in dirs if d not in SKIP and not d.startswith('.') and not (Path(directory)/d).is_symlink())
-            paths.extend(str((Path(directory)/n).relative_to(root)) for n in sorted(names) if n.endswith('.py'))
+            paths.extend((Path(directory) / n).relative_to(root).as_posix() for n in sorted(names) if n.endswith('.py'))
     for p in sorted(paths):
         if not p.endswith('.py') or any(x in SKIP for x in Path(p).parts): continue
         if len(files) >= MAX_FILES: warnings.append('File limit reached; analysis incomplete.'); break
@@ -175,14 +175,41 @@ def analyze(files, changed=None, before=None, ranker=None):
         if d is not None: affected.append(item)
         if info['test']: tests.append(item)
     tests.sort(key=lambda x:(-x['score'],x['id'])); affected.sort(key=lambda x:(x['distance'],-x['score'],x['id']))
+    edge_evidence = defaultdict(list)
+    for evidence in resolution['resolved_details']:
+        if evidence.get('target'):
+            edge_evidence[(evidence['caller'], evidence['target'])].append(evidence)
+    inferred_categories = {'pytest_fixture', 'test_client_route', 'framework_test_client'}
     for item in tests:
         item['recommendation_type'] = 'existing'
         item['execution_status'] = 'not_executed'
-        item['confidence'] = 'high' if item['distance'] is not None and item['distance'] <= 1 else 'medium' if item['distance'] is not None else 'low'
         item['risk'] = 'high' if item['distance'] == 0 else 'medium' if item['distance'] is not None else 'unknown'
         item['mapped_functions'] = list(item.get('path', []))
+        mapping_evidence = []
+        for edge_index in range(len(item['path']) - 1):
+            mapping_evidence.extend(edge_evidence.get((item['path'][edge_index + 1], item['path'][edge_index]), []))
+        item['mapping_evidence'] = mapping_evidence
+        categories = {evidence.get('category') for evidence in mapping_evidence}
+        if not mapping_evidence:
+            item['mapping_kind'] = 'unmapped'
+        elif categories <= inferred_categories:
+            item['mapping_kind'] = 'inferred'
+        elif categories & inferred_categories:
+            item['mapping_kind'] = 'mixed'
+        else:
+            item['mapping_kind'] = 'resolved'
+        if item['distance'] is None:
+            item['confidence'] = 'low'
+        elif item['mapping_kind'] == 'inferred':
+            item['confidence'] = 'medium'
+        elif item['distance'] <= 1:
+            item['confidence'] = 'high'
+        else:
+            item['confidence'] = 'medium'
         item['source_evidence'] = [{'file': item['file'], 'line': item['line'], 'symbol': item['id'],
-                                    'path': list(item.get('path', []))}]
+                                    'path': list(item.get('path', [])),
+                                    'mapping_kind': item['mapping_kind'],
+                                    'mapping_evidence': mapping_evidence}]
     covered = {target for item in tests for target in item.get('mapped_functions', [])}
     untested_affected = [{**item, 'recommendation_type': 'untested', 'execution_status': 'not_executed',
                           'confidence': 'high' if item['distance'] == 0 else 'medium',
@@ -211,6 +238,21 @@ def analyze(files, changed=None, before=None, ranker=None):
                           'file': finding.get('file', ''), 'line': finding.get('line', 0),
                           'source_evidence': finding.get('evidence', []),
                           'dependency_impact': finding.get('dependency_impact', [])})
+    if not any(item['distance'] is not None for item in tests):
+        for item in affected[:8]:
+            if item['id'] in covered:
+                continue
+            suggested.append({'id': f"scenario:affected:{item['id']}",
+                              'recommendation_type': 'suggested', 'execution_status': 'not_executed',
+                              'severity': 'High' if item['distance'] == 0 else 'Medium',
+                              'priority': 'High' if item['distance'] == 0 else 'Review',
+                              'confidence': 'low', 'status': 'potential', 'target': item['id'],
+                              'scenario': f"Exercise {item['id']} through its public entry point and assert the current behavior.",
+                              'reason': 'No existing test has a resolved or inferred path to this affected function.',
+                              'file': item['file'], 'line': item['line'],
+                              'source_evidence': [{'file': item['file'], 'line': item['line'], 'symbol': item['id'],
+                                                   'path': item.get('path', [])}],
+                              'dependency_impact': []})
     dependency_graph = nx.DiGraph(graph)
     cycles = [sorted(c) for c in nx.strongly_connected_components(dependency_graph)
               if len(c) > 1 or (len(c) == 1 and dependency_graph.has_edge(next(iter(c)), next(iter(c))))]
@@ -246,7 +288,9 @@ def analyze(files, changed=None, before=None, ranker=None):
             'unresolved_details_truncated':len(resolution['unresolved_details'])>200,
             'changes':changes,'breaking_changes':breaking_changes,'breaking_summary':breaking_summary,
             'test_mapping':[{'test': item['id'], 'mapped_functions': item['mapped_functions'],
-                             'confidence': item['confidence'], 'execution_status': item['execution_status']}
+                             'confidence': item['confidence'], 'mapping_kind': item['mapping_kind'],
+                             'mapping_evidence': item['mapping_evidence'],
+                             'execution_status': item['execution_status']}
                             for item in tests],
             'suggested_test_scenarios':suggested,'untested_affected':untested_affected,
             'file_changes':file_changes,'cycles':sorted(cycles),'affected':affected,'tests':tests,

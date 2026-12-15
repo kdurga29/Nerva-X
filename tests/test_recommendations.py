@@ -22,7 +22,11 @@ def test_existing_tests_are_mapped_and_untested_affected_functions_are_identifie
 
 def test_no_snapshot_comparison_does_not_fabricate_suggestions_or_execution():
     result = explain(analyze({'api.py': 'def target(): return 1'}, changed='api.target'))
-    assert result['suggested_test_scenarios'] == []
+    assert len(result['suggested_test_scenarios']) == 1
+    suggestion = result['suggested_test_scenarios'][0]
+    assert suggestion['target'] == 'api.target'
+    assert suggestion['status'] == 'potential'
+    assert suggestion['execution_status'] == 'not_executed'
     assert [item['id'] for item in result['untested_affected']] == ['api.target']
     assert all(item['execution_status'] == 'not_executed' for item in result['tests'])
 

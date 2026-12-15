@@ -48,7 +48,7 @@ def _lines(data):
     lines.extend(['', 'Suggested regression scenarios'])
     lines.extend(f"- {x.get('scenario', '')} ({x.get('status', 'potential')}, not executed)" for x in data.get('suggested_test_scenarios', []))
     lines.extend(['', 'Existing test mapping'])
-    lines.extend(f"- {x.get('test', '')}: {' -> '.join(x.get('mapped_functions', []))} ({x.get('confidence', 'low')} confidence, not executed)" for x in data.get('test_mapping', []))
+    lines.extend(f"- {x.get('test', '')}: {' -> '.join(x.get('mapped_functions', []))} ({x.get('mapping_kind', 'unmapped')} mapping, {x.get('confidence', 'low')} confidence, not executed)" for x in data.get('test_mapping', []))
     lines.extend(['', 'Potentially affected but untested'])
     lines.extend(f"- {x.get('id', '')} ({x.get('file', '')}:{x.get('line', '')}) — {x.get('reason', '')}" for x in data.get('untested_affected', []))
     lines.extend(['', 'Recommended tests'])
@@ -90,7 +90,7 @@ def docx_bytes(data):
                 ('Dependency paths', [f"{x['function']}: {' -> '.join(x['path']) or 'direct selection'}" for x in data['dependency_paths']]),
                 ('Breaking changes', [f"[{x.get('severity', 'Low')}] {x.get('kind', 'finding')}: {x.get('reason', '')} ({x.get('status', 'potential')}, confidence {x.get('confidence', 'low')})" for x in data.get('breaking_changes', [])]),
                 ('Suggested regression scenarios', [f"{x.get('scenario', '')} ({x.get('status', 'potential')}, not executed)" for x in data.get('suggested_test_scenarios', [])]),
-                ('Existing test mapping', [f"{x.get('test', '')}: {' -> '.join(x.get('mapped_functions', []))} ({x.get('confidence', 'low')} confidence, not executed)" for x in data.get('test_mapping', [])]),
+                 ('Existing test mapping', [f"{x.get('test', '')}: {' -> '.join(x.get('mapped_functions', []))} ({x.get('mapping_kind', 'unmapped')} mapping, {x.get('confidence', 'low')} confidence, not executed)" for x in data.get('test_mapping', [])]),
                 ('Potentially affected but untested', [f"{x.get('id', '')} ({x.get('file', '')}:{x.get('line', '')}) — {x.get('reason', '')}" for x in data.get('untested_affected', [])]),
                 ('Recommended tests', [f"{x.get('id', '')}: {x.get('reason', 'Review recommended test')}" for x in data['recommended_tests']])]
     for heading, entries in sections:

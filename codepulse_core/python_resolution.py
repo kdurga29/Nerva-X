@@ -38,6 +38,7 @@ class Collector(ast.NodeVisitor):
         self.globals = defaultdict(set)
         self.calls = []
         self.expression_bindings = []
+        self.context_bindings = defaultdict(lambda: defaultdict(list))
 
     @property
     def key(self):
@@ -136,7 +137,11 @@ class Collector(ast.NodeVisitor):
     def visit_With(self, node):
         for item in node.items:
             if item.optional_vars:
-                # `as value` is __enter__'s result, not necessarily the constructed object.
+                # A context manager returns __enter__'s value, not necessarily
+                # the constructed object. Keep separate evidence for test clients.
+                name = dotted(item.optional_vars)
+                if name:
+                    self.context_bindings[self.key][name].append(item.context_expr)
                 self.record_assignment(item.optional_vars, None)
         self.generic_visit(node)
 
@@ -385,18 +390,52 @@ class Resolver:
                     issues.append(evidence)
                     categories[reason] += 1
         route_targets = defaultdict(set)
-        fixtures = {}
+        fixtures = defaultdict(set)
         for name, info in self.symbols.items():
             for route in info.get('_routes', []):
                 route_targets[re.sub(r'<[^>]+>', '{param}', route.rstrip('/') or '/')].add(name)
             if info.get('_fixture'):
-                fixtures[name.rsplit('.', 1)[-1]] = name
+                fixtures[name.rsplit('.', 1)[-1]].add(name)
+        methods_by_owner = defaultdict(set)
+        for name, info in self.symbols.items():
+            if info.get('_owner'):
+                methods_by_owner[info['_owner']].add(name.rsplit('.', 1)[-1])
+        # A test client enters an application through its callable/WSGI path,
+        # not by calling the framework dispatch method directly. Select only an
+        # unambiguous application lifecycle owner; ambiguous frameworks remain
+        # unresolved instead of receiving a guessed edge.
+        lifecycle_owners = [owner for owner, methods in methods_by_owner.items()
+                            if 'dispatch_request' in methods and ('__call__' in methods or 'wsgi_app' in methods)
+                            and not any(part == 'tests' or part.startswith('test_') for part in owner.split('.'))]
+        framework_targets = set()
+        if len(lifecycle_owners) == 1:
+            owner = lifecycle_owners[0]
+            entry = owner + '.__call__' if owner + '.__call__' in self.symbols else owner + '.wsgi_app'
+            if entry in self.symbols:
+                framework_targets.add(entry)
+
+        def is_client_call(collector, scope, receiver):
+            raw = dotted(receiver)
+            if raw:
+                name = raw.rsplit('.', 1)[-1].lower()
+                if name in {'client', 'test_client', 'testclient'} or name.endswith('client'):
+                    return True
+                for key in self.scopes(scope):
+                    values = collector.assignments[key].get(raw, []) + collector.context_bindings[key].get(raw, [])
+                    if any(isinstance(value, ast.Call) and dotted(value.func)
+                           and dotted(value.func).rsplit('.', 1)[-1] == 'test_client'
+                           for value in values):
+                        return True
+            return isinstance(receiver, ast.Call) and dotted(receiver.func) is not None \
+                and dotted(receiver.func).rsplit('.', 1)[-1] == 'test_client'
+
         synthetic = []
         for name, info in self.symbols.items():
             if not info.get('test'):
                 continue
             for argument in info.get('_args', []):
-                target = fixtures.get(argument)
+                targets = fixtures.get(argument, set())
+                target = next(iter(targets)) if len(targets) == 1 else None
                 if target and target != name:
                     graph[name].add(target)
                     synthetic.append({'caller': name, 'file': info['file'], 'line': info['line'],
@@ -404,9 +443,16 @@ class Resolver:
             collector = next((item for item in self.collectors if name in item.functions), None)
             if not collector:
                 continue
-            for caller, node, _, _ in collector.calls:
-                if caller != name or not isinstance(node.func, ast.Attribute) or node.func.attr not in {'get', 'post', 'put', 'patch', 'delete', 'options', 'head'}:
+            for caller, node, scope, _ in collector.calls:
+                if caller != name or not isinstance(node.func, ast.Attribute) or node.func.attr not in {'get', 'post', 'put', 'patch', 'delete', 'options', 'head', 'open', 'request'}:
                     continue
+                if is_client_call(collector, scope, node.func.value):
+                    for target in sorted(framework_targets):
+                        graph[name].add(target)
+                        synthetic.append({'caller': name, 'file': info['file'], 'line': node.lineno,
+                                          'column': node.col_offset + 1, 'call': ast.unparse(node.func)[:240],
+                                          'category': 'framework_test_client', 'target': target,
+                                          'reason': 'Test-client HTTP call enters the unambiguous application lifecycle.'})
                 if not node.args or not isinstance(node.args[0], ast.Constant) or not isinstance(node.args[0].value, str):
                     continue
                 path = re.sub(r'<[^>]+>', '{param}', node.args[0].value.rstrip('/') or '/')

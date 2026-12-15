@@ -61,7 +61,7 @@ def _comment(result, repository, number, title, analysis_id, token):
     else:
         lines.append('- No deterministic breaking changes were confirmed.')
     for item in result.get('tests', [])[:8]:
-        lines.append(f"- Existing test `{item.get('id', 'unknown')}` — {item.get('reason', 'Review the recommended test.')} ({item.get('confidence', 'low')} confidence; not executed)")
+        lines.append(f"- Existing test `{item.get('id', 'unknown')}` — {item.get('reason', 'Review the recommended test.')} ({item.get('mapping_kind', 'unmapped')} mapping; {item.get('confidence', 'low')} confidence; not executed)")
     for item in result.get('suggested_test_scenarios', [])[:8]:
         lines.append(f"- Suggested scenario — {item.get('scenario', item.get('reason', 'Review the scenario.'))} ({item.get('status', 'potential')}; not executed)")
     for item in result.get('untested_affected', [])[:8]:

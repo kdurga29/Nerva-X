@@ -58,6 +58,13 @@ def test_git_snapshot(tmp_path):
     f=tmp_path/'a.py'; f.write_text('def f(): return 1\ndef g(): return f()'); git('add','.'); git('commit','-qm','base'); f.write_text('def f(): return 2\ndef g(): return f()'); git('commit','-qam','change'); sha=git('rev-parse','HEAD').decode().strip(); f.write_text('def different(): pass')
     r=analyze_repo(tmp_path,commit=sha); assert set(r['changes'])=={'a.f'}; assert r['commit']==sha
 
+def test_analyze_repo_normalizes_windows_paths_for_source_layout(tmp_path):
+    source = tmp_path / 'src' / 'flask'
+    source.mkdir(parents=True)
+    (source / 'app.py').write_text('class Flask:\n def dispatch_request(self): pass\n')
+    result = analyze_repo(tmp_path, changed='flask.app.Flask.dispatch_request')
+    assert result['changes']['flask.app.Flask.dispatch_request']['kind'] == 'manual'
+
 def test_training():
     rows=dataset(); model,m=train(rows); assert len(rows)==90; assert m['train_changes']+m['held_out_changes']==15; assert 0<=m['average_precision']<=1
 
