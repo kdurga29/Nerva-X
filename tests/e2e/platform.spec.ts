@@ -35,7 +35,7 @@ test('marketing navigation, responsive layouts, themes and accessibility',async(
  await page.goto('/');await expect(page.getByRole('heading',{name:/Know what changes before you ship/})).toBeVisible();
  const lightBackground=await page.locator('body').evaluate(element=>getComputedStyle(element).backgroundColor);expect(lightBackground).toBe('rgb(255, 255, 255)');
  await page.getByRole('button',{name:'Switch to dark mode'}).click();await expect(page.locator('html')).toHaveAttribute('data-theme','dark');
- const darkBackground=await page.locator('body').evaluate(element=>getComputedStyle(element).backgroundColor);expect(darkBackground).toBe('rgb(23, 23, 23)');
+ const darkBackground=await page.locator('body').evaluate(element=>getComputedStyle(element).backgroundColor);expect(darkBackground).toBe('rgb(16, 16, 16)');
  await page.reload();await expect(page.locator('html')).toHaveAttribute('data-theme','dark');await page.getByRole('button',{name:'Switch to light mode'}).click();
  for(const width of [1920,1440,1280,1024,768,390,360]){await page.setViewportSize({width,height:900});await expect(page.locator('.home-actions')).toBeVisible();expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();await page.screenshot({path:testInfo.outputPath(`home-${width}.png`),fullPage:true,animations:'disabled'});}
  await page.emulateMedia({reducedMotion:'reduce'});await page.reload();
@@ -82,9 +82,9 @@ test('GA4 is consent-gated and excludes payment callbacks',async({page})=>{
 
 test('fresh public visitors can choose analytics consent without provider configuration',async({page})=>{
  await page.goto('/');
- await expect(page.getByRole('complementary',{name:'Analytics consent'})).toBeVisible();
- await expect(page.getByRole('button',{name:'Accept analytics'})).toBeVisible();
- await expect(page.getByRole('button',{name:'Reject'})).toBeVisible();
+ await expect(page.getByRole('complementary',{name:'Cookie preferences'})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Accept all'})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Reject optional'})).toBeVisible();
  expect(await page.locator('script[src*="googletagmanager.com"]').count()).toBe(0);
  expect(await page.locator('script[src*="clarity.ms/tag"]').count()).toBe(0);
 });
