@@ -10,5 +10,5 @@ export default async function ProfilePage(){
  if(!auth?.user)redirect('/login');
  const name=auth.user.name?.trim()||auth.user.username?.trim()||'User';
  const email=auth.user.email?.trim()||'';
- return <SettingsPage name={name} email={email} picture={null} provider={auth.user.provider}/>;
+ return <SettingsPage name={name} email={email} picture={null}/>;
 }
