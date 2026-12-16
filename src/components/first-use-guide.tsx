@@ -1,10 +1,10 @@
 'use client';
 import {useEffect,useState} from 'react';
-import {X,HelpCircle} from 'lucide-react';
-const steps=['Create a project.','Import a repository.','Select a snapshot or function.','Analyze impact.','Investigate source.','Review corrections and verify tests.'];
+import {X,HelpCircle,FolderPlus,GitBranch,ScanSearch} from 'lucide-react';
+const steps=[['Create a project.','Start with a focused workspace.',FolderPlus],['Connect your repository.','Import GitHub or a ZIP snapshot.',GitBranch],['Analyze a change.','Trace impact and connected tests.',ScanSearch]] as const;
 export function FirstUseGuide(){
  const [open,setOpen]=useState(false);
  useEffect(()=>{setOpen(localStorage.getItem('nervax-guide-dismissed')!=='1');},[]);
  if(!open)return <button className="guide-reopen" type="button" onClick={()=>setOpen(true)}><HelpCircle size={15}/> How to use</button>;
- return <aside className="first-use-guide panel" aria-label="How to use Nerva X"><button className="guide-close" type="button" aria-label="Dismiss guide" onClick={()=>{localStorage.setItem('nervax-guide-dismissed','1');setOpen(false)}}><X size={16}/></button><p className="product-category">GET STARTED</p><h2>Get started with Nerva X</h2><p className="muted">A short path from repository import to evidence-backed change analysis.</p><ol>{steps.map((step,index)=><li key={step}><span className="guide-step-number">{index+1}</span><span>{step}</span></li>)}</ol><div className="guide-help"><strong>Need a hand?</strong><span>Import source is parsed only; uploaded code is not executed on this host.</span></div><button className="text-link" type="button" onClick={()=>{localStorage.setItem('nervax-guide-dismissed','1');setOpen(false)}}>Got it</button></aside>;
+ return <aside className="first-use-guide panel" aria-label="Get started"><button className="guide-close" type="button" aria-label="Dismiss onboarding" onClick={()=>{localStorage.setItem('nervax-guide-dismissed','1');setOpen(false)}}><X size={16}/></button><h2>Get started</h2><p className="muted">Set up your first project in a few steps.</p><ol>{steps.map(([title,body,Icon])=><li key={title}><span className="guide-step-icon"><Icon size={15}/></span><span><strong>{title}</strong><small>{body}</small></span></li>)}</ol><button className="button small" type="button" onClick={()=>{localStorage.setItem('nervax-guide-dismissed','1');setOpen(false)}}>Got it</button></aside>;
 }

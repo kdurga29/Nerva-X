@@ -1,7 +1,7 @@
 import type {MetadataRoute} from 'next';
 import {SITE_URL} from '@/lib/seo';
 
-const publicPaths = ['', '/features', '/demo', '/pricing', '/about', '/contact', '/privacy', '/terms', '/refund-cancellation', '/digital-service-delivery', '/cookies', '/account-deletion'];
+const publicPaths = ['', '/pricing', '/about', '/contact', '/privacy', '/terms', '/refund-cancellation', '/digital-service-delivery', '/cookies', '/account-deletion'];
 
 export default function sitemap(): MetadataRoute.Sitemap {
   return publicPaths.map((path, index) => ({

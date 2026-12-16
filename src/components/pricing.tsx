@@ -8,7 +8,6 @@ import {api} from '@/lib/api';
 import {useAuthSession} from './auth-session';
 import {Button} from './ui/button';
 import {trackAnalyticsEvent} from './analytics-consent';
-import {UsageDashboard} from './usage-dashboard';
 
 type Plan={id:'starter'|'pro';label:string;amount_paise:number;credits:number};
 type PlansResponse={enabled:boolean;mode:string;currency:string;plans:Plan[]};
@@ -40,9 +39,8 @@ export function Pricing(){
  }
  const fallback=[{id:'starter' as const,label:'Starter',amount_paise:19900,credits:300},{id:'pro' as const,label:'Pro',amount_paise:49900,credits:1000}];
  const plans=config?.plans||fallback;
- return <div className="pricing-page"><div className="page-intro"><span className="eyebrow">AI USAGE</span><h1 className="page-title">Plans and credits</h1><p>Buy credits to run analyses, get impact insights, explore dependencies and use the AI assistant on your repositories.</p></div>
-  {user&&<div className="pricing-usage"><UsageDashboard/></div>}
+ return <div className="pricing-page"><div className="page-intro"><span className="eyebrow">UPGRADE</span><h1 className="page-title">Upgrade your experience</h1><p>Choose the credits you need for your next analysis.</p></div>
   <div className="pricing-grid"><article className="pricing-card panel"><span className="product-category">START HERE</span><h2>Free</h2><p className="pricing-amount">₹0</p><p>Free daily allowance for exploration.</p><ul><li><Check size={15}/> Source-grounded analysis</li><li><Check size={15}/> Static dependency evidence</li><li><Check size={15}/> No payment required</li></ul><Button asChild variant="outline"><Link href={user?'/workspace':'/register'}>{user?'View workspace':'Get started'}</Link></Button></article>{plans.map(plan=><article className="pricing-card panel" key={plan.id}><span className="product-category">{plan.id==='pro'?'MOST CAPACITY':'QUICK START'}</span><h2>{plan.label}</h2><p className="pricing-amount">₹{Math.round(plan.amount_paise/100).toLocaleString('en-IN')}</p><p>{plan.credits.toLocaleString()} AI credits</p><ul><li><Check size={15}/> Source-grounded analysis</li><li><Check size={15}/> Credits allocated after capture</li><li><Check size={15}/> No automatic renewal</li></ul><Button disabled={Boolean(busy)||pending} onClick={()=>void checkout(plan)}><CreditCard size={16}/>{busy===plan.id?'Opening checkout…':user?'Buy in Sandbox':'Sign in to buy'}</Button></article>)}</div>
-  <div className="notice pricing-note"><ShieldCheck size={18}/><span><strong>Secure by design.</strong> Cashfree credentials stay on the backend. Order status, amount, currency, signatures and credit allocation are verified server-side and idempotently.</span></div>{message&&<p className="workspace-status" role="status">{message}</p>}{!user&&<p className="muted">Already have an account? <Link href="/login" className="text-link">Sign in</Link>.</p>}<p className="muted">Payments are currently limited to Cashfree Sandbox and are not real charges.</p>
+  <div className="notice pricing-note"><ShieldCheck size={18}/><span>Cashfree Sandbox is available only to approved test accounts. These are one-time test purchases, not live charges or subscriptions.</span></div>{message&&<p className="workspace-status" role="status">{message}</p>}{!user&&<p className="muted">Already have an account? <Link href="/login" className="text-link">Sign in</Link>.</p>}
  </div>;
 }
