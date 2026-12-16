@@ -622,6 +622,8 @@ em { font-family:inherit!important; font-style:normal; color:var(--muted)!import
 .diff-view,.demo-banner pre { background:#171717!important; color:#f5f5f5!important; border-color:#383838!important; }
 .diff-view .diff-minus,.diff-removed { color:#f5f5f5!important; background:#3a3a3a!important; }
 .diff-view .diff-plus,.diff-added { color:#fff!important; background:#252525!important; }
+.diff-plus,.diff-added { color:#fff!important; background:#252525!important; }
+.diff-minus,.diff-removed { color:#f5f5f5!important; background:#3a3a3a!important; }
 .pass,.fail,.error-text { color:var(--ink)!important; font-weight:700; }
 .pass { text-decoration:underline dotted; text-underline-offset:3px; }
 .fail,.error-text { text-decoration:underline wavy; text-underline-offset:3px; }
@@ -631,6 +633,15 @@ em { font-family:inherit!important; font-style:normal; color:var(--muted)!import
 .form-field input,.form-field select,.form-field textarea,.settings-panel input,.settings-panel select,
 .settings-panel textarea { background:var(--surface)!important; color:var(--ink)!important; border-color:var(--border)!important; }
 .profile-avatar { background:#303030!important; color:#f5f5f5!important; border-color:#666!important; }
+.workbench aside { background:var(--surface-alt)!important; color:var(--ink)!important; border:1px solid var(--border); }
+.workbench aside button { color:var(--muted)!important; }
+.workbench aside button:hover { background:var(--surface)!important; color:var(--ink)!important; }
+.workbench aside button.active { background:var(--ink)!important; color:var(--button-ink)!important; }
+.chain-node,.node-dot,.node-dot.changed,.node-dot.test { background:var(--ink)!important; box-shadow:0 0 0 5px var(--surface-alt); }
+.validation-success,.auth-email-error,.profile-photo-error { color:var(--ink)!important; }
+.highlight-line { background:#e5e5e5!important; }
+.search-options { box-shadow:none!important; }
+.auth-provider-icon { color:var(--ink)!important; }
 .theme-label { min-width:4.5rem; text-transform:capitalize; font-size:.7rem; }
 .site-footer-bottom { border-color:var(--border)!important; }
 .site-footer-nav strong { color:var(--ink)!important; }
