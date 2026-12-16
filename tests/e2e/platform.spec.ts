@@ -33,9 +33,13 @@ test('marketing navigation, responsive layouts, themes and accessibility',async(
  await expect(page.getByRole('heading',{name:/Understand the change/})).toBeVisible();
  await page.getByRole('navigation',{name:'Main navigation'}).getByRole('link',{name:'Home',exact:true}).click();
  await page.goto('/');await expect(page.getByRole('heading',{name:/Understand every code change/})).toBeVisible();
- for(const width of [1920,1440,1280,1024,768,390,360]){await page.setViewportSize({width,height:900});await expect(page.getByRole('link',{name:/Open workspace/i}).first()).toBeVisible();expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();await page.screenshot({path:testInfo.outputPath(`home-${width}.png`),fullPage:true,animations:'disabled'});}
+ const lightBackground=await page.locator('body').evaluate(element=>getComputedStyle(element).backgroundColor);expect(lightBackground).toBe('rgb(255, 255, 255)');
+ await page.getByRole('button',{name:'Switch to dark mode'}).click();await expect(page.locator('html')).toHaveAttribute('data-theme','dark');
+ const darkBackground=await page.locator('body').evaluate(element=>getComputedStyle(element).backgroundColor);expect(darkBackground).toBe('rgb(24, 24, 24)');
+ await page.reload();await expect(page.locator('html')).toHaveAttribute('data-theme','dark');await page.getByRole('button',{name:'Switch to light mode'}).click();
+ for(const width of [1920,1440,1280,1024,768,390,360]){await page.setViewportSize({width,height:900});await expect(page.getByRole('link',{name:/Get started/i}).first()).toBeVisible();expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();await page.screenshot({path:testInfo.outputPath(`home-${width}.png`),fullPage:true,animations:'disabled'});}
  await page.emulateMedia({reducedMotion:'reduce'});await page.reload();
- await page.getByRole('link',{name:/Open workspace/i}).first().click();await expect(page.getByRole('link',{name:'Create an account',exact:true})).toBeVisible();
+ await page.locator('.hero-copy').getByRole('link',{name:/Get started/i}).click();await expect(page.getByRole('heading',{name:'Sign in to Nerva X'})).toBeVisible();
  expect(errors).toEqual([]);
 });
 

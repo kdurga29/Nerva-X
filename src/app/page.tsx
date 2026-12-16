@@ -1,22 +1,22 @@
-﻿import Link from 'next/link';
-import {ArrowUpRight,GitCompareArrows,Network,ScanSearch,ShieldCheck,Check,FileSearch,Waypoints} from 'lucide-react';
+import Link from 'next/link';
+import {ArrowUpRight,Code2,FlaskConical,Layers3,ShieldCheck} from 'lucide-react';
 import {Hero} from '@/components/hero';
 import {pageMetadata} from '@/lib/seo';
-export const metadata=pageMetadata('AI Code Impact Analysis | Nerva X','Trace code changes through dependencies, source evidence and regression tests with Nerva X AI code impact analysis.','/');
+
+export const metadata=pageMetadata('AI Code Impact Analysis | Nerva X','Trace code changes through dependencies, source evidence and regression tests with Nerva X.','/');
+
+const capabilities=[
+ {Icon:Code2,title:'Analyze changes',body:'Understand what changed and why.'},
+ {Icon:Layers3,title:'Trace dependencies',body:'See what’s connected and affected.'},
+ {Icon:FlaskConical,title:'Get test insights',body:'Find impacted tests automatically.'},
+ {Icon:ShieldCheck,title:'Ship with confidence',body:'Review, validate and move faster.'},
+];
+
 export default function Home(){return <>
  <Hero/>
- <section className="section container change-section">
-  <div className="change-heading"><p className="section-number">Change context</p><h2>Know exactly what moves with the code.</h2></div>
-  <div className="change-layout">
-   <article className="change-source-card"><div className="change-card-top"><span className="change-index">01</span><FileSearch size={20}/></div><p className="change-kicker">Changed source</p><h3>Start from the function</h3><p>Pair the edit with its resolved repository connections and nearby source.</p><div className="source-line-preview"><code>def subtotal(x, y)</code><span>shop/checkout.py</span></div></article>
-   <article className="change-map-card"><div className="change-card-top"><span className="change-index">02</span><Waypoints size={20}/></div><p className="change-kicker">Dependency view</p><h3>Follow the impact path</h3><div className="impact-chain"><div><span className="chain-node central"/> <code>subtotal()</code></div><div><span className="chain-node"/> <code>checkout()</code></div><div><span className="chain-node test"/> <code>test_checkout()</code></div></div></article>
-   <article className="change-evidence-card"><div className="change-card-top"><span className="change-index">03</span><ShieldCheck size={20}/></div><p className="change-kicker">Review context</p><h3>Inspect before action</h3><ul><li><Check size={14}/> Source location retained</li><li><Check size={14}/> Resolution limits shown</li><li><Check size={14}/> Test evidence separated</li></ul><Link className="text-link" href="/demo">View the demo <ArrowUpRight size={15}/></Link></article>
-  </div>
+ <section className="section container" aria-labelledby="capabilities-heading">
+  <div className="section-heading"><div><p className="section-number">Built for careful code review</p><h2 id="capabilities-heading">One focused view from change to evidence.</h2></div><Link className="text-link" href="/features">View features <ArrowUpRight size={15}/></Link></div>
+  <div className="capability-strip">{capabilities.map(({Icon,title,body})=><article key={title}><Icon size={21}/><div><h3>{title}</h3><p>{body}</p></div></article>)}</div>
  </section>
- <section className="capability-section"><div className="container section"><div className="section-heading"><div><p className="section-number">From changed code to test evidence</p><h2>Trace a change through its dependencies.</h2></div><Link className="text-link" href="/features">Explore capabilities <ArrowUpRight size={16}/></Link></div>
- <div className="capability-grid"><article className="capability-main"><div className="feature-icon"><Network size={24}/></div><h3>Change Impact Analysis</h3><p>Move through actual function connections. Follow affected callers, find connected tests and open the exact source.</p><div className="path-diagram" aria-label="Illustrative checkout dependency path"><div><i className="node-dot changed"/><code>subtotal()</code><small>Changed function</small></div><span aria-hidden="true">↓</span><div><i className="node-dot"/><code>checkout()</code><small>Affected caller</small></div><span aria-hidden="true">↓</span><div><i className="node-dot test"/><code>test_checkout()</code><small>Connected test</small></div></div><small className="muted">Checkout illustration. Imported analyses use your repository’s resolved calls.</small></article>
- <article><div className="feature-icon"><GitCompareArrows size={24}/></div><h3>Compare snapshots</h3><p>See what was added, removed or modified between two source revisions.</p><div className="mini-diff"><code><span>−</span> return x + y</code><code><span>+</span> return x - y</code></div></article>
- <article><div className="feature-icon"><ScanSearch size={24}/></div><h3>AI Code Assistant</h3><p>Ask a source question. Review exact passages, validated references and explicit uncertainty from optional local AI.</p><div className="evidence-preview"><span><Check size={14}/> Source passage validated</span><code>shop.py:2</code></div></article>
- <article className="capability-wide"><ShieldCheck size={27}/><div><h3>Evidence before approval.</h3><p>Review experimental patches and inspect actual baseline, changed and corrected test results in an approved sandbox.</p></div><Link href="/demo" aria-label="Explore verification in the demo"><ArrowUpRight size={22}/></Link></article></div></div></section>
- <section className="workflow-section container section"><div><p className="section-number">How to use Nerva X</p><h2>Import. Analyze. Review.</h2><p className="lead">Your original repository stays untouched while you inspect results.</p></div><ol className="workflow-steps">{[['Import a repository','Bring a ZIP archive or select a public GitHub branch or commit.'],['Analyze a change','Compare two snapshots or investigate the potential impact of a function.'],['Review the evidence','Inspect dependencies and source. Review candidates and request isolated verification when available.']].map(([title,description],i)=><li key={title}><span>0{i+1}</span><div><h3>{title}</h3><p>{description}</p></div></li>)}</ol></section>
- </>;}
+ <section className="section compact-cta" aria-labelledby="cta-heading"><div className="container"><p className="section-number">Start with a repository</p><h2 id="cta-heading">Know what moves before you ship.</h2><p>Import a public GitHub revision or ZIP snapshot. Nerva X parses source as data and keeps your original repository untouched.</p><div className="actions"><Link className="button" href="/register">Get started <ArrowUpRight size={15}/></Link><Link className="text-link" href="/demo">Explore demo <ArrowUpRight size={15}/></Link></div></div></section>
+ </>}
