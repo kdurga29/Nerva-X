@@ -1,9 +1,7 @@
 'use client';
 import Link from 'next/link';
 import {ReactNode} from 'react';
-import {ShieldCheck} from 'lucide-react';
 import {signIn} from 'next-auth/react';
-import {PulseMark} from './brand';
 
 type Provider = 'google' | 'github';
 type Props = {register?: boolean};
@@ -12,8 +10,7 @@ function GithubIcon(){return <svg className="auth-provider-icon" viewBox="0 0 24
 export function AuthForm({register=false}:Props){
  const labels:Record<Provider,string>={google:'Google',github:'GitHub'};
  const icons:Record<Provider,ReactNode>={google:<GoogleIcon/>,github:<GithubIcon/>};
- return <div className="auth-shell container"><section className="auth-context"><p className="product-category">Nerva X workspace</p><h1>Review code changes<br/><em>with source evidence.</em></h1><p>Keep repositories, change analyses and review history together in one focused workspace.</p><div className="auth-diagram" aria-hidden="true"><span>Source</span><span>Impact</span><span>Evidence</span></div><p className="auth-security"><ShieldCheck size={17}/> Original repositories remain untouched.</p></section>
- <section className="auth-form"><div className="auth-form-heading"><div className="auth-form-mark"><PulseMark className="brand-mark"/></div><h2>{register?'Create your account':'Sign in to Nerva X'}</h2><p>{register?'Create a workspace for your repositories and analyses.':'Continue to your projects and saved analyses.'}</p></div>
+ return <main className="auth-page"><section className="auth-form"><div className="auth-form-heading"><h1>{register?'Create your account':'Sign in to Nerva X'}</h1></div>
  <div className="auth-provider-grid" aria-label="Social sign-in providers">{(['google','github'] as Provider[]).map(provider=><button key={provider} type="button" className="auth-provider-button" onClick={()=>{sessionStorage.setItem('nervax-auth-intent',register?'sign_up':'login');sessionStorage.setItem('nervax-auth-method',provider);void signIn(provider,{callbackUrl:'/workspace'});}}><span>{icons[provider]}<span>{labels[provider]}</span></span></button>)}</div>
- <p className="auth-switch">{register?'Already have an account?':'New to Nerva X?'} <Link className="text-link" href={register?'/login':'/register'}>{register?'Sign in':'Create an account'}</Link></p><p className="legal-consent">By continuing, you acknowledge the <Link href="/terms">Terms</Link> and <Link href="/privacy">Privacy Policy</Link>. See the <Link href="/cookies">Cookie Policy</Link>.</p></section></div>;
+ <p className="legal-consent">By continuing, you acknowledge our <Link href="/terms">Terms of Service</Link> and <Link href="/privacy">Privacy Policy</Link>.</p><p className="auth-switch">{register?'Already have an account?':'Don’t have an account?'} <Link className="text-link" href={register?'/login':'/register'}>{register?'Sign in':'Create account'}</Link></p></section></main>;
 }

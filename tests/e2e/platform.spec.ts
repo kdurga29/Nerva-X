@@ -21,25 +21,25 @@ function archive(files:Record<string,string>){
 
 test('marketing navigation, responsive layouts, themes and accessibility',async({page},testInfo)=>{
  const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
- await page.goto('/');await expect(page.getByRole('heading',{name:/Understand every code change/})).toBeVisible();
+ await page.goto('/');await expect(page.getByRole('heading',{name:/Know what changes before you ship/})).toBeVisible();
  expect((await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21aa']).analyze()).violations).toEqual([]);
  await page.screenshot({path:testInfo.outputPath('home-desktop.png'),fullPage:true,animations:'disabled'});
- await page.getByRole('button',{name:'Switch to dark mode'}).click();
+ await page.getByRole('button',{name:'Choose appearance'}).click();await page.getByRole('menuitem',{name:/Dark/}).click();
  await expect(page.locator('html')).toHaveAttribute('data-theme','dark');
  expect((await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa']).analyze()).violations).toEqual([]);
  await page.screenshot({path:testInfo.outputPath('home-dark.png'),fullPage:true,animations:'disabled'});
- await page.getByRole('button',{name:'Switch to light mode'}).click();
+ await page.getByRole('button',{name:'Choose appearance'}).click();await page.getByRole('menuitem',{name:/Light/}).click();
  await page.getByRole('navigation',{name:'Main navigation'}).getByRole('link',{name:'Features'}).click();
  await expect(page.getByRole('heading',{name:/Understand the change/})).toBeVisible();
  await page.getByRole('navigation',{name:'Main navigation'}).getByRole('link',{name:'Home',exact:true}).click();
- await page.goto('/');await expect(page.getByRole('heading',{name:/Understand every code change/})).toBeVisible();
+ await page.goto('/');await expect(page.getByRole('heading',{name:/Know what changes before you ship/})).toBeVisible();
  const lightBackground=await page.locator('body').evaluate(element=>getComputedStyle(element).backgroundColor);expect(lightBackground).toBe('rgb(255, 255, 255)');
- await page.getByRole('button',{name:'Switch to dark mode'}).click();await expect(page.locator('html')).toHaveAttribute('data-theme','dark');
- const darkBackground=await page.locator('body').evaluate(element=>getComputedStyle(element).backgroundColor);expect(darkBackground).toBe('rgb(24, 24, 24)');
- await page.reload();await expect(page.locator('html')).toHaveAttribute('data-theme','dark');await page.getByRole('button',{name:'Switch to light mode'}).click();
- for(const width of [1920,1440,1280,1024,768,390,360]){await page.setViewportSize({width,height:900});await expect(page.getByRole('link',{name:/Get started/i}).first()).toBeVisible();expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();await page.screenshot({path:testInfo.outputPath(`home-${width}.png`),fullPage:true,animations:'disabled'});}
+ await page.getByRole('button',{name:'Choose appearance'}).click();await page.getByRole('menuitem',{name:/Dark/}).click();await expect(page.locator('html')).toHaveAttribute('data-theme','dark');
+ const darkBackground=await page.locator('body').evaluate(element=>getComputedStyle(element).backgroundColor);expect(darkBackground).toBe('rgb(23, 23, 23)');
+ await page.reload();await expect(page.locator('html')).toHaveAttribute('data-theme','dark');await page.getByRole('button',{name:'Choose appearance'}).click();await page.getByRole('menuitem',{name:/Light/}).click();
+ for(const width of [1920,1440,1280,1024,768,390,360]){await page.setViewportSize({width,height:900});await expect(page.locator('.home-actions')).toBeVisible();expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();await page.screenshot({path:testInfo.outputPath(`home-${width}.png`),fullPage:true,animations:'disabled'});}
  await page.emulateMedia({reducedMotion:'reduce'});await page.reload();
- await page.locator('.hero-copy').getByRole('link',{name:/Get started/i}).click();await expect(page.getByRole('heading',{name:'Sign in to Nerva X'})).toBeVisible();
+ await page.locator('.home-actions').getByRole('link',{name:'Open workspace'}).click();await expect(page.getByRole('heading',{name:'Sign in to Nerva X'})).toBeVisible();
  expect(errors).toEqual([]);
 });
 
@@ -193,10 +193,10 @@ test('authentication controls, responsive forms and contrast',async({page})=>{
  test.setTimeout(180000);
  for(const route of ['login','register']){await page.goto('/'+route);for(const provider of ['Google','GitHub'])await expect(page.getByRole('button',{name:provider,exact:true})).toBeVisible();await expect(page.getByLabel('Email address',{exact:true})).toHaveCount(0);await expect(page.getByLabel('Password',{exact:true})).toHaveCount(0);
  for(const width of [1920,1440,1280,1024,768,390,360]){await page.setViewportSize({width,height:1000});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();await page.screenshot({path:screenshotDirectory+'/'+route+'-'+width+'.png',fullPage:true,animations:'disabled'});}
- expect((await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa']).analyze()).violations).toEqual([]);await page.getByRole('button',{name:'Switch to dark mode'}).click();
- const colors=await page.getByRole('button',{name:'Switch to light mode'}).evaluate(async el=>{await Promise.all(el.getAnimations().map(animation=>animation.finished.catch(()=>{})));return [getComputedStyle(el).color,getComputedStyle(el).backgroundColor];});
+ expect((await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa']).analyze()).violations).toEqual([]);await page.getByRole('button',{name:'Choose appearance'}).click();await page.getByRole('menuitem',{name:/Dark/}).click();
+ const colors=await page.locator('body').evaluate(el=>[getComputedStyle(el).color,getComputedStyle(el).backgroundColor]);
  const luminance=(color:string)=>{const rgb=color.match(/\d+/g)!.slice(0,3).map(Number).map(v=>{v/=255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4;});return rgb[0]*.2126+rgb[1]*.7152+rgb[2]*.0722;};const light=colors.map(luminance).sort((a,b)=>a-b);expect((light[1]+.05)/(light[0]+.05)).toBeGreaterThanOrEqual(4.5);
- await page.screenshot({path:screenshotDirectory+'/'+route+'-dark-360.png',fullPage:true,animations:'disabled'});expect((await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa']).analyze()).violations).toEqual([]);await page.getByRole('button',{name:'Switch to light mode'}).click();}
+ await page.screenshot({path:screenshotDirectory+'/'+route+'-dark-360.png',fullPage:true,animations:'disabled'});expect((await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa']).analyze()).violations).toEqual([]);await page.getByRole('button',{name:'Choose appearance'}).click();await page.getByRole('menuitem',{name:/Light/}).click();}
 });
 
-test('features and demo remain usable at every supported viewport',async({page})=>{test.setTimeout(180000);for(const route of ['features','demo']){await page.goto('/'+route);if(route==='demo'){await page.getByRole('button',{name:'Analyze example',exact:true}).click();await expect(page.getByRole('heading',{name:'Change Impact Analysis'})).toBeVisible();}for(const width of [1920,1440,1280,1024,768,390,360]){await page.setViewportSize({width,height:1000});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),route+' at '+width).toBeTruthy();if([1440,768,390].includes(width))await page.screenshot({path:screenshotDirectory+'/'+route+'-'+width+'.png',fullPage:true,animations:'disabled'});}}});
+test('features and demo remain usable at every supported viewport',async({page})=>{test.setTimeout(180000);for(const route of ['features','demo']){await page.goto('/'+route);if(route==='demo'){await page.getByRole('button',{name:'Analyze example',exact:true}).click();await expect(page.getByRole('heading',{name:'Change Impact Analysis'})).toBeVisible();}for(const width of [1920,1440,1280,1024,768,390,360]){await page.setViewportSize({width,height:1000});const overflow=await page.evaluate(()=>({scrollWidth:document.documentElement.scrollWidth,innerWidth,offenders:[...document.querySelectorAll('*')].filter(element=>{const rect=element.getBoundingClientRect();return rect.right>innerWidth+1||rect.left< -1}).slice(0,8).map(element=>({tag:element.tagName,className:(element as HTMLElement).className,right:Math.round(element.getBoundingClientRect().right),left:Math.round(element.getBoundingClientRect().left)}))}));expect(overflow.scrollWidth<=overflow.innerWidth,route+' at '+width+' '+JSON.stringify(overflow)).toBeTruthy();if([1440,768,390].includes(width))await page.screenshot({path:screenshotDirectory+'/'+route+'-'+width+'.png',fullPage:true,animations:'disabled'});}}});
