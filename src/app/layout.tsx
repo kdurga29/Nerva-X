@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { Header } from '@/components/header';
+import { SiteHeader } from '@/components/site-header';
 import {Footer} from '@/components/footer';
 import {AuthSessionProvider} from '@/components/auth-session';
 import './globals.css';
@@ -12,5 +12,5 @@ export const metadata:Metadata={metadataBase:new URL(SITE_URL),title:{default:'N
 export default async function Layout({children}:{children:React.ReactNode}){
  const nonce=(await headers()).get('x-nonce')||undefined;
  const themeScript="(()=>{try{const t=localStorage.getItem('nervax-theme')||'system';const d=t==='dark'||(t==='system'&&matchMedia('(prefers-color-scheme: dark)').matches)?'dark':'light';document.documentElement.dataset.theme=d;document.documentElement.dataset.themePreference=t}catch{}})();";
- return <html lang="en" data-scroll-behavior="smooth" suppressHydrationWarning><head><script nonce={nonce} dangerouslySetInnerHTML={{__html:themeScript}}/></head><body data-clarity-mask="True"><AuthSessionProvider><a className="skip" href="#main">Skip to content</a><Header/><main id="main"><StructuredData/>{children}</main><AnalyticsConsent/><Footer/></AuthSessionProvider></body></html>;
+ return <html lang="en" data-scroll-behavior="smooth" suppressHydrationWarning><head><script nonce={nonce} dangerouslySetInnerHTML={{__html:themeScript}}/></head><body data-clarity-mask="True"><AuthSessionProvider><a className="skip" href="#main">Skip to content</a><SiteHeader/><main id="main"><StructuredData/>{children}</main><AnalyticsConsent/><Footer/></AuthSessionProvider></body></html>;
 }

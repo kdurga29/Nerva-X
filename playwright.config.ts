@@ -7,7 +7,7 @@ const authState=process.env.CODEPULSE_AUTH_STORAGE_STATE;
 const testDatabase=`sqlite:///./.codepulse/e2e-${runtime?'runtime':'platform'}-${process.pid}.db`;
 const apiPort=8010;
 export default defineConfig({
- testDir:'./tests/e2e',testMatch:runtime?'**/runtime.spec.ts':['**/platform.spec.ts','**/focused-workspace.spec.ts'],timeout:runtime?300000:90000,expect:{timeout:15000},fullyParallel:false,workers:1,
+ testDir:'./tests/e2e',testMatch:runtime?'**/runtime.spec.ts':['**/platform.spec.ts','**/focused-workspace.spec.ts','**/redesign-final.spec.ts'],timeout:runtime?300000:90000,expect:{timeout:15000},fullyParallel:false,workers:1,
  reporter:[['list'],['html',{open:'never'}]],use:{baseURL:existing?'http://127.0.0.1:3000':'http://127.0.0.1:3010',storageState:authState || undefined,trace:'retain-on-failure',screenshot:'only-on-failure'},
  projects:[{name:'chromium',use:{...devices['Desktop Chrome'],viewport:{width:1440,height:1000}}}],
  webServer:existing?[]:[

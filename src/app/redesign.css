@@ -592,7 +592,7 @@ input[type="checkbox"] { width: 17px; min-height: 17px; accent-color: var(--acce
  --body:"Inter","Segoe UI",Arial,sans-serif; --display:"Inter","Segoe UI",Arial,sans-serif;
  --mono:"Cascadia Code","SFMono-Regular",Consolas,monospace;
 }
-[data-theme="dark"] {
+:root[data-theme="dark"] {
  --bg:#212121; --surface:#171717; --surface-alt:#303030; --ink:#ececec; --muted:#b4b4b4;
  --accent:#ececec; --accent-dark:#ffffff; --accent-soft:#303030; --border:#383838;
  --button-ink:#212121; --shadow:0 14px 36px rgb(0 0 0 / 24%);
@@ -642,6 +642,15 @@ em { font-family:inherit!important; font-style:normal; color:var(--muted)!import
 .sidebar-collapsed aside button { justify-content:center; padding-inline:8px; }
 .sidebar-collapsed aside button span:not(.sr-only) { display:none; }
 .sidebar-collapsed aside .sidebar-toggle span { display:none; }
+.first-use-guide { padding:24px; }
+.first-use-guide .product-category { margin:0 0 8px; }
+.first-use-guide > p:not(.product-category) { max-width:620px; }
+.first-use-guide ol { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; padding:0; list-style:none; }
+.first-use-guide li { display:flex; align-items:flex-start; gap:9px; padding:11px; border:1px solid var(--border); border-radius:8px; color:var(--ink); }
+.guide-step-number { display:grid; place-items:center; width:22px; height:22px; flex:0 0 22px; border:1px solid var(--ink); border-radius:50%; font:11px var(--mono); }
+.guide-help { display:flex; gap:8px; margin:14px 0; padding:12px; background:var(--surface-alt); color:var(--muted); font-size:.8rem; }
+.guide-help strong { color:var(--ink); white-space:nowrap; }
+.app-header nav { display:none; }
 .chain-node,.node-dot,.node-dot.changed,.node-dot.test { background:var(--ink)!important; box-shadow:0 0 0 5px var(--surface-alt); }
 .validation-success,.auth-email-error,.profile-photo-error { color:var(--ink)!important; }
 .highlight-line { background:#e5e5e5!important; }
@@ -669,4 +678,7 @@ em { font-family:inherit!important; font-style:normal; color:var(--muted)!import
  .legal-aside { position:static; }
  .sidebar-collapsed { grid-template-columns:1fr; }
  .sidebar-collapsed aside button span:not(.sr-only),.sidebar-collapsed aside .sidebar-toggle span { display:inline; }
+ .first-use-guide ol { grid-template-columns:1fr; }
+ .guide-help { display:block; }
+ .guide-help strong { display:block; margin-bottom:4px; }
 }
