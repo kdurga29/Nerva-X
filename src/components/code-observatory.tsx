@@ -32,20 +32,20 @@ function Model({moving,progress}:{moving:boolean;progress:RefObject<{value:numbe
  const end=(event:ThreeEvent<PointerEvent>)=>{drag.current.active=false;(event.nativeEvent.target as HTMLElement).releasePointerCapture?.(event.pointerId);};
  return <group ref={group} rotation={[0,-.35,0]} onPointerDown={start} onPointerMove={move} onPointerUp={end} onPointerCancel={end}>
   <mesh position={[0,0,0]}>
-   <sphereGeometry args={[.34,32,32]}/><meshPhysicalMaterial color="#a78bfa" metalness={.12} roughness={.2} clearcoat={1} emissive="#6d28d9" emissiveIntensity={.42}/>
-   <mesh position={[0,-.47,0]} rotation={[-Math.PI/2,0,0]}><ringGeometry args={[.43,.47,48]}/><meshBasicMaterial color="#c4b5fd" transparent opacity={.82}/></mesh>
+   <sphereGeometry args={[.34,32,32]}/><meshPhysicalMaterial color="#bdbdbd" metalness={.12} roughness={.2} clearcoat={1} emissive="#555555" emissiveIntensity={.42}/>
+   <mesh position={[0,-.47,0]} rotation={[-Math.PI/2,0,0]}><ringGeometry args={[.43,.47,48]}/><meshBasicMaterial color="#dddddd" transparent opacity={.82}/></mesh>
   </mesh>
   {edges.map(([a,b],i)=><Signal key={i} start={positions[a]} end={positions[b]}/>)}
   {positions.map((p,i)=><group key={i} position={p}>
    {i>0&&<mesh>
     <sphereGeometry args={[i%5===0?.16:.105,20,20]}/>
     <meshPhysicalMaterial
-      color={i%5===0?'#ddd6fe':'#f5f3ff'}
+      color={i%5===0?'#aaaaaa':'#f5f5f5'}
       metalness={.28}
       roughness={.19}
       clearcoat={1}
       clearcoatRoughness={.12}
-      emissive="#4c1d95"
+      emissive="#333333"
       emissiveIntensity={i%5===0?.22:.1}
     />
    </mesh>}
@@ -54,11 +54,11 @@ function Model({moving,progress}:{moving:boolean;progress:RefObject<{value:numbe
 }
 function Signal({start,end}:{start:Point;end:Point}){
  const points=useMemo(()=>[new Vector3(...start),new Vector3(...end)],[start,end]);
- return <Line points={points} color="#c4b5fd" lineWidth={.8} transparent opacity={.58}/>;
+ return <Line points={points} color="#bdbdbd" lineWidth={.8} transparent opacity={.58}/>;
 }
 export default function Observatory(props:{moving:boolean;progress:RefObject<{value:number}>}){
  return <Boundary><Canvas role="img" onCreated={({camera})=>camera.lookAt(0,0,0)} camera={{position:[0,4.4,6.8],fov:39}} dpr={[1,1.35]} frameloop={props.moving?'always':'demand'} gl={{antialias:true,powerPreference:'low-power'}} aria-label="Interactive rotating spherical network">
-  <ambientLight intensity={1.1}/><directionalLight position={[3,6,3]} intensity={3.5} color="#fff3df"/><pointLight position={[-4,1,-2]} intensity={16} color="#98bea6"/>
+  <ambientLight intensity={1.1}/><directionalLight position={[3,6,3]} intensity={3.5} color="#ffffff"/><pointLight position={[-4,1,-2]} intensity={16} color="#aaaaaa"/>
   <Model {...props}/>
  </Canvas></Boundary>;
 }
