@@ -1,7 +1,7 @@
 'use client';
 import type { Analysis, ImpactNode } from '@/lib/api';
 import { download, downloadUrl } from '@/lib/api';
-import { Explorer } from './explorer';
+import { Explorer } from './explorer-static';
 import { Button } from './ui/button';
 import {TestRecommendations} from './test-recommendations';
 import {BreakingChanges} from './breaking-changes';

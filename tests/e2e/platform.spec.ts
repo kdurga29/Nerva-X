@@ -42,12 +42,9 @@ test('marketing navigation, responsive layouts, themes and accessibility',async(
 test('demo displays actual graph and measured verification',async({page},testInfo)=>{
  await page.goto('/demo');await page.getByRole('button',{name:'Analyze example',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Change Impact Analysis'})).toBeVisible();
- if(await page.getByRole('button',{name:'3D',exact:true}).isEnabled()){
-  await page.getByRole('button',{name:'3D',exact:true}).click();
-  await expect(page.locator('canvas')).toBeVisible();
-  await page.screenshot({path:testInfo.outputPath('impact-3d.png'),fullPage:true,animations:'disabled'});
- }
- await page.getByRole('button',{name:'Dependency list',exact:true}).click();
+ await expect(page.locator('.dependency-list')).toBeVisible();
+ await expect(page.getByText('Resolved call paths and source evidence',{exact:true})).toBeVisible();
+ await page.screenshot({path:testInfo.outputPath('impact-2d.png'),fullPage:true,animations:'disabled'});
  await page.getByLabel('Search functions').fill('invoice');
  await page.getByRole('button',{name:/tests.test_shop.test_invoice/}).click();
  await expect(page.locator('.source-detail')).toContainText('shop.subtotal');
