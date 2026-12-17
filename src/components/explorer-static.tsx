@@ -4,7 +4,7 @@ import type {Analysis,ImpactNode} from '@/lib/api';
 import {Button} from './ui/button';
 
 export function Explorer({analysis,onSource}:{analysis:Analysis;onSource?:(node:ImpactNode)=>void}){
- const [query,setQuery]=useState(''),[filter,setFilter]=useState('all'),[selected,setSelected]=useState<ImpactNode|null>(null);
+ const [query,setQuery]=useState(''),[filter,setFilter]=useState('all'),[selected,setSelected]=useState<ImpactNode|null>(null),[expanded,setExpanded]=useState<string|null>(null);
  useEffect(()=>setSelected(null),[analysis]);
  const all=analysis.affected.filter(n=>n.id.toLowerCase().includes(query.toLowerCase())&&(filter==='all'||(filter==='tests'?n.test:n.distance===0)));
  return <article className="panel explorer"><div className="panel-heading"><div><h2>Impact explorer</h2><p className="muted">Resolved call paths and source evidence</p></div><span className="badge">{all.length} functions</span></div>
